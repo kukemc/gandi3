@@ -710,7 +710,9 @@ fn launch_after_exit(installer: &Path, pid: u32) -> Result<(), String> {
     use std::process::Command;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     // PowerShell 单引号字符串里只有 ' 要转义（写成 ''）。
-    // NSIS 安装包：/P 只显示进度不用点下一步，/R 装完重新打开 Gandi 3，/UPDATE 是更新模式（不重建快捷方式）。
+    // 安装包参数：/UPDATE 更新模式（不问选项、装到原位置、不重建快捷方式），/R 装完重新打开 Gandi 3，/P 只显示进度。
+    // 定制安装器（installer/）把 /UPDATE、/R 当作 --update、--relaunch，/P 忽略；旧的 NSIS 安装包也认这三个，
+    // 所以新旧安装包都能这样调用。
     let quoted = installer.to_string_lossy().replace('\'', "''");
     let script = format!(
         "$ErrorActionPreference='SilentlyContinue'; Wait-Process -Id {pid} -Timeout 30; Start-Process -FilePath '{quoted}' -ArgumentList '/P','/R','/UPDATE'"

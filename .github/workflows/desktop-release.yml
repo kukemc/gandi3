@@ -86,24 +86,26 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: packages/desktop/src-tauri -> target
+          workspaces: |
+            packages/desktop/src-tauri -> target
+            packages/desktop/installer -> target
 
       - run: pnpm install --frozen-lockfile
       - name: Build engine extensions
         run: pnpm --filter @gandi3/fx build
+      # 定制安装器（packages/desktop/installer，界面照项目管理器首页）：本体 + 安装 / 卸载程序，
+      # 支持客户端自动更新的 /UPDATE /R /P（见 installer/src/main.rs）。不再用 Tauri 自带的 NSIS。
       - name: Build installer
         working-directory: packages/desktop
         shell: bash
-        run: |
-          node scripts/bundle-cli.mjs
-          ./node_modules/.bin/tauri build --bundles nsis
+        run: node scripts/build-installer.mjs
 
       - name: Collect installer
         id: files
         shell: bash
         run: |
           mkdir -p out
-          src=$(ls packages/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | head -1)
+          src="packages/desktop/dist-installer/Gandi-3-Setup-${{ steps.version.outputs.version }}-x64.exe"
           name="Gandi3_${{ steps.version.outputs.version }}_x64-setup.exe"
           cp "$src" "out/$name"
           echo "installer=out/$name" >> "$GITHUB_OUTPUT"
