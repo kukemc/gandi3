@@ -239,6 +239,31 @@ fn emit(app: &AppHandle) {
     let _ = app.emit(STATE_EVENT, snapshot(app));
 }
 
+fn normalize_version(version: &str) -> String {
+    version.trim().trim_start_matches(['v', 'V']).to_string()
+}
+
+fn release_is_suppressed(
+    manual: bool,
+    forced: bool,
+    skipped_version: Option<&str>,
+    version: &str,
+) -> bool {
+    !manual && !forced && skipped_version == Some(version)
+}
+
+fn skip_release(inner: &mut Inner, version: &str) {
+    let version = normalize_version(version);
+    if inner.latest.as_ref().map(|latest| latest.view.version.as_str()) == Some(version.as_str()) {
+        inner.latest = None;
+        inner.progress = None;
+        inner.error = None;
+        inner.installer = None;
+        inner.phase = Phase::Idle;
+    }
+    inner.prefs.skipped_version = Some(version);
+}
+
 fn prefs_path(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_config_dir().ok().map(|d| d.join(PREFS_FILE))
 }
@@ -443,30 +468,43 @@ fn check_blocking(app: &AppHandle, manual: bool) -> UpdateView {
                             .sha256
                             .map(|v| v.trim().to_ascii_lowercase())
                             .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()));
-                        let version = release.version.trim().trim_start_matches(['v', 'V']).to_string();
-                        let same_as_ready = inner.phase == Phase::Ready
-                            && inner.latest.as_ref().map(|l| l.view.version.as_str()) == Some(version.as_str());
-                        inner.latest = Some(Latest {
-                            view: LatestView {
-                                version: version.clone(),
-                                changelog: release.changelog.unwrap_or_default(),
-                                published_at: release.published_at,
-                                forced: resp.forced,
-                                file_name: artifact.file_name,
-                                size: artifact.size,
-                                url,
-                            },
-                            sha256,
-                        });
-                        if !same_as_ready {
+                        let version = normalize_version(&release.version);
+                        let skipped = release_is_suppressed(
+                            manual,
+                            resp.forced,
+                            inner.prefs.skipped_version.as_deref(),
+                            &version,
+                        );
+                        if skipped {
+                            inner.latest = None;
+                            inner.progress = None;
+                            inner.error = None;
                             inner.installer = None;
-                            inner.phase = Phase::Available;
-                        }
-                        let skipped = inner.prefs.skipped_version.as_deref() == Some(version.as_str());
-                        let already = inner.notified.as_deref() == Some(version.as_str());
-                        if !manual && (resp.forced || (!skipped && !already)) {
-                            inner.notified = Some(version);
-                            notify = true;
+                            inner.phase = Phase::Idle;
+                        } else {
+                            let same_as_ready = inner.phase == Phase::Ready
+                                && inner.latest.as_ref().map(|l| l.view.version.as_str()) == Some(version.as_str());
+                            inner.latest = Some(Latest {
+                                view: LatestView {
+                                    version: version.clone(),
+                                    changelog: release.changelog.unwrap_or_default(),
+                                    published_at: release.published_at,
+                                    forced: resp.forced,
+                                    file_name: artifact.file_name,
+                                    size: artifact.size,
+                                    url,
+                                },
+                                sha256,
+                            });
+                            if !same_as_ready {
+                                inner.installer = None;
+                                inner.phase = Phase::Available;
+                            }
+                            let already = inner.notified.as_deref() == Some(version.as_str());
+                            if !manual && (resp.forced || !already) {
+                                inner.notified = Some(version);
+                                notify = true;
+                            }
                         }
                     }
                 }
@@ -856,7 +894,7 @@ pub fn update_skip(app: AppHandle, version: String) {
     {
         let updater = app.state::<Updater>();
         let mut inner = lock(&updater.inner);
-        inner.prefs.skipped_version = Some(version.trim().trim_start_matches(['v', 'V']).to_string());
+        skip_release(&mut inner, &version);
         let prefs = inner.prefs.clone();
         drop(inner);
         save_prefs(&app, &prefs);
@@ -904,7 +942,9 @@ pub async fn update_set_channel(app: AppHandle, channel: String) -> Result<Updat
 
 #[cfg(test)]
 mod tests {
-    use super::compare_versions;
+    use super::{
+        compare_versions, release_is_suppressed, skip_release, Latest, LatestView, Phase, Updater,
+    };
     use std::cmp::Ordering::*;
 
     #[test]
@@ -920,5 +960,40 @@ mod tests {
         assert_eq!(compare_versions("1.4.0-alpha", "1.4.0-beta"), Some(Less));
         assert_eq!(compare_versions("0.2.0", "0.1.0"), Some(Greater));
         assert_eq!(compare_versions("abc", "1.0.0"), None);
+    }
+
+    #[test]
+    fn skipped_release_is_hidden_only_for_automatic_checks() {
+        assert!(release_is_suppressed(false, false, Some("1.2.0"), "1.2.0"));
+        assert!(!release_is_suppressed(true, false, Some("1.2.0"), "1.2.0"));
+        assert!(!release_is_suppressed(false, true, Some("1.2.0"), "1.2.0"));
+        assert!(!release_is_suppressed(false, false, Some("1.2.0"), "1.3.0"));
+    }
+
+    #[test]
+    fn skipping_visible_release_clears_the_update_state() {
+        let updater = Updater::default();
+        let mut inner = updater.inner.lock().unwrap();
+        inner.phase = Phase::Available;
+        inner.progress = None;
+        inner.latest = Some(Latest {
+            view: LatestView {
+                version: "1.2.0".to_string(),
+                changelog: String::new(),
+                published_at: None,
+                forced: false,
+                file_name: None,
+                size: None,
+                url: None,
+            },
+            sha256: None,
+        });
+
+        skip_release(&mut inner, "v1.2.0");
+
+        assert!(inner.latest.is_none());
+        assert!(inner.installer.is_none());
+        assert!(inner.phase == Phase::Idle);
+        assert_eq!(inner.prefs.skipped_version.as_deref(), Some("1.2.0"));
     }
 }
