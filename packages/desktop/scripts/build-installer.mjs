@@ -42,11 +42,16 @@ if (process.platform !== 'win32') {
     process.exit(1);
 }
 
-// 安装器版本跟着本体走
+// 安装器版本跟着本体走（Cargo.lock 里自己那一项也要改，不然下面 --locked 会因为锁文件过期而失败）
 const installerToml = path.join(installerDir, 'Cargo.toml');
 fs.writeFileSync(
     installerToml,
     fs.readFileSync(installerToml, 'utf8').replace(/^version = ".*"$/m, `version = "${version}"`)
+);
+const installerLock = path.join(installerDir, 'Cargo.lock');
+fs.writeFileSync(
+    installerLock,
+    fs.readFileSync(installerLock, 'utf8').replace(/(name = "gandi3-setup"\r?\nversion = )".*"/, `$1"${version}"`)
 );
 
 // ---------- 1. 本体 ----------

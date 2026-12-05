@@ -39,6 +39,51 @@ pub fn installed() -> (Option<String>, Option<String>) {
     (dir.clone(), dir.and(ver))
 }
 
+const LEGACY_UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Gandi 3";
+
+/// 旧版（0.1.0，Tauri 自带的 NSIS 安装包）装在哪。
+pub struct LegacyInstall {
+    pub dir: PathBuf,
+    pub exe: PathBuf,
+    pub uninstaller: PathBuf,
+    pub version: Option<String>,
+}
+
+pub fn legacy_install() -> Option<LegacyInstall> {
+    let key = hkcu().open_subkey_with_flags(LEGACY_UNINSTALL_KEY, KEY_READ).ok()?;
+    let raw: String = key.get_value("InstallLocation").ok()?;
+    let dir = PathBuf::from(raw.trim().trim_matches('"'));
+    let uninstaller = dir.join("uninstall.exe");
+    if !uninstaller.is_file() {
+        return None;
+    }
+    let main: String = key.get_value("MainBinaryName").unwrap_or_else(|_| "gandi3-desktop.exe".into());
+    Some(LegacyInstall {
+        exe: dir.join(main.trim().trim_matches('"')),
+        uninstaller,
+        version: key.get_value("DisplayVersion").ok(),
+        dir,
+    })
+}
+
+/// 静默运行旧版自己的卸载程序（/S 静默模式下不删用户数据）。`_?=` 让它就地运行、等它结束。
+pub fn remove_legacy(old: &LegacyInstall) {
+    let _ = hidden(&old.uninstaller.to_string_lossy())
+        .arg("/S")
+        .raw_arg(format!("_?={}", old.dir.display()))
+        .status();
+    // `_?=` 模式下卸载程序删不掉它自己，目录也因此留着
+    let _ = std::fs::remove_file(&old.uninstaller);
+    let _ = std::fs::remove_dir(&old.dir);
+    let _ = hkcu().delete_subkey_all(LEGACY_UNINSTALL_KEY);
+}
+
+/// 等某个进程退出（客户端「重启并安装」把自己的 pid 传进来），最多等 timeout。
+pub fn wait_process_exit(pid: u32, timeout: std::time::Duration) {
+    let script = format!("Wait-Process -Id {pid} -Timeout {} -ErrorAction SilentlyContinue", timeout.as_secs().max(1));
+    let _ = hidden("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).status();
+}
+
 /// 正在运行的 exe 映像不能以写方式打开 —— 用它判断「这一份」Gandi 3 是不是开着，不会误伤别处装的。
 pub fn is_running(exe: &Path) -> bool {
     if !exe.is_file() {
