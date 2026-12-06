@@ -252,9 +252,16 @@ fn release_is_suppressed(
     !manual && !forced && skipped_version == Some(version)
 }
 
-fn skip_release(inner: &mut Inner, version: &str) {
+fn skip_release(inner: &mut Inner, version: &str) -> Result<(), &'static str> {
+    if matches!(inner.phase, Phase::Downloading | Phase::Installing) {
+        return Err("此版本正在下载或安装，暂时不能跳过");
+    }
     let version = normalize_version(version);
-    if inner.latest.as_ref().map(|latest| latest.view.version.as_str()) == Some(version.as_str()) {
+    let latest = inner.latest.as_ref();
+    if latest.is_some_and(|latest| latest.view.version == version.as_str() && latest.view.forced) {
+        return Err("此版本需要强制更新");
+    }
+    if latest.is_some_and(|latest| latest.view.version == version.as_str()) {
         inner.latest = None;
         inner.progress = None;
         inner.error = None;
@@ -262,6 +269,7 @@ fn skip_release(inner: &mut Inner, version: &str) {
         inner.phase = Phase::Idle;
     }
     inner.prefs.skipped_version = Some(version);
+    Ok(())
 }
 
 fn prefs_path(app: &AppHandle) -> Option<PathBuf> {
@@ -890,16 +898,17 @@ pub fn update_abort_install(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn update_skip(app: AppHandle, version: String) {
+pub fn update_skip(app: AppHandle, version: String) -> Result<(), String> {
     {
         let updater = app.state::<Updater>();
         let mut inner = lock(&updater.inner);
-        skip_release(&mut inner, &version);
+        skip_release(&mut inner, &version).map_err(str::to_string)?;
         let prefs = inner.prefs.clone();
         drop(inner);
         save_prefs(&app, &prefs);
     }
     emit(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -989,11 +998,61 @@ mod tests {
             sha256: None,
         });
 
-        skip_release(&mut inner, "v1.2.0");
+        skip_release(&mut inner, "v1.2.0").unwrap();
 
         assert!(inner.latest.is_none());
         assert!(inner.installer.is_none());
         assert!(inner.phase == Phase::Idle);
         assert_eq!(inner.prefs.skipped_version.as_deref(), Some("1.2.0"));
+    }
+
+    #[test]
+    fn late_skip_cannot_hide_a_forced_update() {
+        let updater = Updater::default();
+        let mut inner = updater.inner.lock().unwrap();
+        inner.phase = Phase::Available;
+        inner.latest = Some(Latest {
+            view: LatestView {
+                version: "1.2.0".to_string(),
+                changelog: String::new(),
+                published_at: None,
+                forced: true,
+                file_name: None,
+                size: None,
+                url: None,
+            },
+            sha256: None,
+        });
+
+        assert!(skip_release(&mut inner, "v1.2.0").is_err());
+        assert!(inner.latest.is_some());
+        assert!(inner.phase == Phase::Available);
+        assert!(inner.prefs.skipped_version.is_none());
+    }
+
+    #[test]
+    fn skip_is_rejected_while_downloading_or_installing() {
+        for phase in [Phase::Downloading, Phase::Installing] {
+            let updater = Updater::default();
+            let mut inner = updater.inner.lock().unwrap();
+            inner.phase = phase;
+            inner.latest = Some(Latest {
+                view: LatestView {
+                    version: "1.2.0".to_string(),
+                    changelog: String::new(),
+                    published_at: None,
+                    forced: false,
+                    file_name: None,
+                    size: None,
+                    url: None,
+                },
+                sha256: None,
+            });
+
+            assert!(skip_release(&mut inner, "v1.2.0").is_err());
+            assert!(inner.latest.is_some());
+            assert!(inner.phase == phase);
+            assert!(inner.prefs.skipped_version.is_none());
+        }
     }
 }

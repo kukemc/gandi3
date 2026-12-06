@@ -102,7 +102,13 @@ export const DesktopUpdateDialog: React.FC<{onClose: () => void}> = ({onClose}) 
                 {ready ? <div className="desktop-update-note">{t('安装时会关闭所有窗口，未保存的作品会先询问是否保存。')}</div> : null}
                 <div className="name-dialog-foot">
                     {!forced && !busy ? (
-                        <button type="button" className="is-ghost desktop-update-skip" onClick={() => { b.skip(latest.version); onClose(); }}>
+                        <button
+                            type="button"
+                            className="is-ghost desktop-update-skip"
+                            onClick={() => {
+                                void b.skip(latest.version).then(onClose).catch(err => toast.error(errorText(err)));
+                            }}
+                        >
                             {t('跳过此版本')}
                         </button>
                     ) : null}

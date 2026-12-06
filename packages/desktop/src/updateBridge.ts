@@ -37,9 +37,7 @@ export const createDesktopUpdate = (): HostDesktopUpdate => {
             void invoke('update_cancel').catch(() => undefined);
         },
         install: () => invoke<void>('update_install'),
-        skip(version) {
-            void invoke('update_skip', {version}).catch(() => undefined);
-        },
+        skip: version => invoke<void>('update_skip', {version}),
         setAutoCheck(on) {
             void invoke('update_set_auto_check', {on}).catch(() => undefined);
         },

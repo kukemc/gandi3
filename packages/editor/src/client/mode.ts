@@ -418,7 +418,7 @@ export interface HostDesktopUpdate {
     cancel: () => void;
     /** 关掉所有窗口后安装；有没保存的作品会先问 */
     install: () => Promise<void>;
-    skip: (version: string) => void;
+    skip: (version: string) => Promise<void>;
     setAutoCheck: (on: boolean) => void;
     setChannel: (channel: 'stable' | 'beta') => Promise<HostDesktopUpdateState>;
     /** 后台定时检查发现了新版本（只发给一个窗口，强制更新时发给所有窗口） */
