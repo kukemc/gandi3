@@ -90,7 +90,8 @@ const UpdateModal: React.FC<{
                             type="button"
                             className="btn is-quiet update-skip"
                             onClick={() => {
-                                void bridge.skip(latest.version).then(onClose).catch(err => onError(errorText(err)));
+                                // The shared state closes the old dialog; a later notification may open a new one.
+                                void bridge.skip(latest.version).catch(err => onError(errorText(err)));
                             }}
                         >
                             跳过此版本

@@ -106,7 +106,8 @@ export const DesktopUpdateDialog: React.FC<{onClose: () => void}> = ({onClose}) 
                             type="button"
                             className="is-ghost desktop-update-skip"
                             onClick={() => {
-                                void b.skip(latest.version).then(onClose).catch(err => toast.error(errorText(err)));
+                                // The shared state closes the old dialog; a later notification may open a new one.
+                                void b.skip(latest.version).catch(err => toast.error(errorText(err)));
                             }}
                         >
                             {t('跳过此版本')}
