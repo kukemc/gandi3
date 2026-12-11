@@ -14,6 +14,8 @@ import {
 } from '../session';
 import {CLOSE_UNAUTHORIZED} from '../client/provider';
 import Dropdown from './Dropdown';
+import AvatarFace from './AvatarFace';
+import {rememberCollabUsers, useCollabUser} from '../identity';
 import './collab.css';
 
 /**
@@ -61,6 +63,29 @@ const confirmCloseCollaboration = (hasLocalSync: boolean): boolean => window.con
         ? t('关闭协作将把云端最新作品拉取并保存到本地，随后从云端删除该协作数据并断开其他协作者连接。确定关闭？')
         : t('关闭协作将从云端永久移除此作品及其协作历史，并断开其他协作者的连接。请先下载本地副本。确定关闭？')
 );
+
+/** 成员名单里的头像：右下角的小点表示在线。 */
+const MemberAvatar: React.FC<{uid: string; name: string; online: boolean}> = ({uid, name, online}) => {
+    const user = useCollabUser(uid, name);
+    return (
+        <span className="collab-member-avatar" style={{background: colourOfUid(uid)}}>
+            <AvatarFace avatar={user.avatar} name={user.name || name} />
+            <span className={`collab-dot${online ? ' is-on' : ''}`} />
+        </span>
+    );
+};
+
+const MemberName: React.FC<{uid: string; name: string; self: boolean}> = ({uid, name, self}) => {
+    const user = useCollabUser(uid, name);
+    return <span className="collab-item-name">{user.name || name}{self ? ` (${t('我')})` : ''}</span>;
+};
+
+const AVATAR_COLOURS = ['#e5484d', '#3e63dd', '#30a46c', '#f76b15', '#8e4ec6', '#12a594', '#d6409f', '#ffb224', '#0090ff', '#978365'];
+const colourOfUid = (uid: string): string => {
+    let h = 0;
+    for (let i = 0; i < uid.length; i++) h = (h * 31 + uid.charCodeAt(i)) >>> 0;
+    return AVATAR_COLOURS[h % AVATAR_COLOURS.length];
+};
 
 /** 桌面客户端账号统一在项目管理器登录，编辑器未登录时只引导前往项目管理器。 */
 const DesktopSignInPrompt: React.FC<{auth: HostDesktopCollabAuth}> = ({auth}) => {
@@ -428,6 +453,7 @@ const Manage: React.FC<{roomId: string}> = ({roomId}) => {
     const reload = useCallback(async () => {
         try {
             const next = await api.room(roomId);
+            rememberCollabUsers(next.members);
             setInfo(next);
             if (next.perms.includes('manage.members')) {
                 setInvites(await api.invites(roomId));
@@ -550,8 +576,8 @@ const Manage: React.FC<{roomId: string}> = ({roomId}) => {
                 <div className="collab-list">
                     {info.members.map(m => (
                         <div className="collab-item" key={m.uid}>
-                            <span className={`collab-dot${info.online.includes(m.uid) ? ' is-on' : ''}`} />
-                            <span className="collab-item-name">{m.name}{m.uid === me?.uid ? ` (${t('我')})` : ''}</span>
+                            <MemberAvatar uid={m.uid} name={m.name} online={info.online.includes(m.uid)} />
+                            <MemberName uid={m.uid} name={m.name} self={m.uid === me?.uid} />
                             {m.owner || !can('manage.members') || m.uid === me?.uid ? (
                                 <span className="collab-item-meta">{groupName(m.group)}</span>
                             ) : (

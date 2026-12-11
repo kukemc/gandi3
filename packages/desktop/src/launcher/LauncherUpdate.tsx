@@ -86,7 +86,16 @@ const UpdateModal: React.FC<{
                 {ready ? <div className="update-note">安装时会关闭所有窗口，未保存的作品会先询问是否保存。</div> : null}
                 <div className="modal-actions">
                     {!forced && !busy ? (
-                        <button type="button" className="btn is-quiet update-skip" onClick={() => { bridge.skip(latest.version); onClose(); }}>跳过此版本</button>
+                        <button
+                            type="button"
+                            className="btn is-quiet update-skip"
+                            onClick={() => {
+                                // The shared state closes the old dialog; a later notification may open a new one.
+                                void bridge.skip(latest.version).catch(err => onError(errorText(err)));
+                            }}
+                        >
+                            跳过此版本
+                        </button>
                     ) : null}
                     {state.phase === 'downloading' ? (
                         <button type="button" className="btn" onClick={() => bridge.cancel()}>取消下载</button>
@@ -109,7 +118,10 @@ const LauncherUpdate: React.FC<{onNotice: (msg: string) => void}> = ({onNotice})
     const state = useDesktopUpdate(bridge);
     const [open, setOpen] = useState(false);
 
-    useEffect(() => bridge.onAvailable?.(() => setOpen(true)), [bridge]);
+    useEffect(() => bridge.onAvailable?.(s => { if (s.latest) setOpen(true); }), [bridge]);
+    useEffect(() => {
+        if (state && !state.latest) setOpen(false);
+    }, [state]);
 
     if (!state) return null;
     const hasNew = Boolean(state.latest) && ['available', 'downloading', 'ready', 'installing'].includes(state.phase);

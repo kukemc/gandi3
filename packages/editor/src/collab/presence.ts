@@ -14,6 +14,7 @@ import {readScrolls} from './scrolls';
 import {bindFollowGraph, currentFollow, followUpdate, myLayout, onFollowChanged} from './follow';
 import type {DockLayout} from '@/dock/model';
 import {readToolboxState, type ToolboxState} from '@/dock/toolboxState';
+import {rememberCollabUsers} from './identity';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -203,6 +204,7 @@ export class Presence {
             });
         });
         out.sort((a, b) => a.name.localeCompare(b.name));
+        rememberCollabUsers(out);
         this.peers = out;
         setLivePeers(out.map(p => ({clientId: p.clientId, name: p.name, colour: p.colour, pointer: p.pointer, drag: p.drag,
             screen: p.screen, following: p.following, holding: p.holding, typing: p.typing, procEdit: p.procEdit})));

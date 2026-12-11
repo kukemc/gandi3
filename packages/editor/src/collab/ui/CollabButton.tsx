@@ -15,6 +15,8 @@ import {CLOSE_UNAUTHORIZED} from '../client/provider';
 import type {Peer} from '../presence';
 import {useDock} from '@/dock/DockContext';
 import CollabPanel from './CollabPanel';
+import AvatarFace from './AvatarFace';
+import {useCollabUser} from '../identity';
 import './collab.css';
 
 /**
@@ -37,6 +39,19 @@ const usePeers = (): Peer[] => {
         return p.onChange(() => setPeers(p.getPeers()));
     }, [state.room, state.status, active]);
     return peers;
+};
+
+const PeerAvatar: React.FC<{peer: Peer; followed: boolean; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void}> = ({peer, followed, onClick}) => {
+    const user = useCollabUser(peer.uid, peer.name);
+    return (
+        <button
+            type="button"
+            className={`collab-peer${followed ? ' is-followed' : ''}`}
+            style={{background: peer.colour}}
+            title={user.name || peer.name}
+            onClick={onClick}
+        ><AvatarFace avatar={user.avatar} name={user.name || peer.name} /></button>
+    );
 };
 
 const STATUS_TEXT: Record<string, string> = {
@@ -124,6 +139,8 @@ const CollabButton: React.FC = () => {
         if (!desktopAuth || launchingDesktopRoom.current) return;
         if (!signedIn()) {
             pendingDesktopLaunch.current = launch;
+            // 没登录进不了协作：先让宿主载入本地副本，登录后再切进协作
+            void desktopAuth.settleLaunchRoom?.(false).catch(() => undefined);
             if (signInWarnedRoom.current !== launch.roomId) {
                 signInWarnedRoom.current = launch.roomId;
                 toast.info(t('请先在项目管理器登录账号以同步云端协作内容'), {life: 5000});
@@ -133,7 +150,14 @@ const CollabButton: React.FC = () => {
         launchingDesktopRoom.current = true;
         pendingDesktopLaunch.current = null;
         try {
-            await joinRoom(launch.roomId);
+            try {
+                await joinRoom(launch.roomId);
+            } catch (joinErr) {
+                // 进不去协作：载入本地副本，下面再按原因提示
+                await desktopAuth.settleLaunchRoom?.(false).catch(() => undefined);
+                throw joinErr;
+            }
+            await desktopAuth.settleLaunchRoom?.(true).catch(() => undefined);
             // 拉取云端最新作品后立即写回本地 .sb3
             try {
                 await prepareCollabOffline();
@@ -317,17 +341,15 @@ const CollabButton: React.FC = () => {
             {inRoom && peers.length ? (
                 <span className="collab-peers">
                     {peers.slice(0, 5).map(p => (
-                        <button
-                            type="button"
+                        <PeerAvatar
                             key={p.clientId}
-                            className={`collab-peer${follow?.clientId === p.clientId ? ' is-followed' : ''}`}
-                            style={{background: p.colour}}
-                            title={p.name}
+                            peer={p}
+                            followed={follow?.clientId === p.clientId}
                             onClick={e => {
                                 const r = e.currentTarget.getBoundingClientRect();
                                 setMenu({peer: p, x: r.left, y: r.bottom + 6});
                             }}
-                        >{p.name.slice(0, 1)}</button>
+                        />
                     ))}
                     {peers.length > 5 ? <span className="collab-peer is-more">+{peers.length - 5}</span> : null}
                 </span>

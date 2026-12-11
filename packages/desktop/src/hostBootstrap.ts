@@ -101,6 +101,8 @@ export const installHost = async (): Promise<void> => {
     let pendingNewSavePath: string | null = null;
     let deferredCollabLaunch: HostDesktopCollabLaunch | null = null;
     let readyCollabLaunch: HostDesktopCollabLaunch | null = null;
+    // 打开已绑定协作的本地 .sb3 时先不读本地文件，直接进协作拉云端作品；进不去（离线、未登录、协作已关闭）再读它。
+    let collabFallbackPath: string | null = null;
     let initialTitle: string | undefined;
 
     const releaseCollabLaunch = (launch: HostDesktopCollabLaunch): void => {
@@ -168,11 +170,14 @@ export const installHost = async (): Promise<void> => {
                 autoClose: Boolean(spec.collabAutoClose)
             }
             : null;
-        if (spec?.path) {
+        if (spec?.path && specCollab) {
+            currentFilePath = spec.path;
+            collabFallbackPath = spec.path;
+            deferredCollabLaunch = specCollab;
+            initialTitle = specCollab.roomName?.trim() || fileNameOf(spec.path).replace(/\.sb3$/i, '');
+            syncBoundProject(spec.path, initialTitle, null);
+        } else if (spec?.path) {
             pendingLaunchPath = spec.path;
-            if (specCollab) {
-                deferredCollabLaunch = specCollab;
-            }
         } else if (spec?.targetSavePath) {
             currentFilePath = spec.targetSavePath;
             if (spec.newTitle?.trim()) {
@@ -553,7 +558,7 @@ export const installHost = async (): Promise<void> => {
                     }).catch(() => undefined);
                 }, 400);
             } else if (!pendingLaunchPath && deferredCollabLaunch) {
-                // 首次加入协作（尚无本地 .sb3）：等编辑器引擎初始化完成即刻拉取云端作品
+                // 打开协作作品：等编辑器引擎初始化完成即刻拉取云端作品（不先载入本地副本）
                 const launch = deferredCollabLaunch;
                 deferredCollabLaunch = null;
                 window.setTimeout(() => {
@@ -574,16 +579,8 @@ export const installHost = async (): Promise<void> => {
             projectReceiver = handler;
             if (pendingLaunchPath) {
                 const pathToOpen = pendingLaunchPath;
-                const launchAfter = deferredCollabLaunch;
                 pendingLaunchPath = null;
-                deferredCollabLaunch = null;
-                void loadLocalPath(pathToOpen, false)
-                    .catch(() => undefined)
-                    .finally(() => {
-                        if (launchAfter) {
-                            releaseCollabLaunch(launchAfter);
-                        }
-                    });
+                void loadLocalPath(pathToOpen, false).catch(() => undefined);
             }
             return () => {
                 if (projectReceiver === handler) projectReceiver = null;
@@ -713,6 +710,13 @@ export const installHost = async (): Promise<void> => {
                 const next = readyCollabLaunch;
                 readyCollabLaunch = null;
                 return next;
+            },
+            async settleLaunchRoom(joined) {
+                const fallback = collabFallbackPath;
+                collabFallbackPath = null;
+                if (!joined && fallback) {
+                    await loadLocalPath(fallback, false);
+                }
             },
             onLaunchRoom(handler) {
                 launchRoomListeners.add(handler);

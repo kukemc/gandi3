@@ -239,6 +239,39 @@ fn emit(app: &AppHandle) {
     let _ = app.emit(STATE_EVENT, snapshot(app));
 }
 
+fn normalize_version(version: &str) -> String {
+    version.trim().trim_start_matches(['v', 'V']).to_string()
+}
+
+fn release_is_suppressed(
+    manual: bool,
+    forced: bool,
+    skipped_version: Option<&str>,
+    version: &str,
+) -> bool {
+    !manual && !forced && skipped_version == Some(version)
+}
+
+fn skip_release(inner: &mut Inner, version: &str) -> Result<(), &'static str> {
+    if matches!(inner.phase, Phase::Downloading | Phase::Installing) {
+        return Err("此版本正在下载或安装，暂时不能跳过");
+    }
+    let version = normalize_version(version);
+    let latest = inner.latest.as_ref();
+    if latest.is_some_and(|latest| latest.view.version == version.as_str() && latest.view.forced) {
+        return Err("此版本需要强制更新");
+    }
+    if latest.is_some_and(|latest| latest.view.version == version.as_str()) {
+        inner.latest = None;
+        inner.progress = None;
+        inner.error = None;
+        inner.installer = None;
+        inner.phase = Phase::Idle;
+    }
+    inner.prefs.skipped_version = Some(version);
+    Ok(())
+}
+
 fn prefs_path(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_config_dir().ok().map(|d| d.join(PREFS_FILE))
 }
@@ -383,6 +416,91 @@ fn fetch_latest(app: &AppHandle, base: &str, channel: &str) -> Result<LatestResp
     }
 }
 
+// A check can start in Ready, then finish after the user starts installing.
+// Recheck under the same lock used to apply the reply, including network errors.
+fn apply_check_result(
+    inner: &mut Inner,
+    before: Phase,
+    current: &str,
+    manual: bool,
+    result: Result<LatestResponse, String>,
+) -> Option<bool> {
+    if matches!(inner.phase, Phase::Downloading | Phase::Installing) {
+        return None;
+    }
+    inner.prefs.last_checked = Some(now_ms());
+    let mut notify = false;
+    match result {
+        Err(message) => {
+            inner.error = Some(message);
+            inner.phase = match before {
+                Phase::Available | Phase::Ready if inner.latest.is_some() => before,
+                _ => Phase::Error,
+            };
+        }
+        Ok(resp) => {
+            let newer = resp.latest.filter(|r| {
+                resp.update_available
+                    && compare_versions(&r.version, current) == Some(CmpOrdering::Greater)
+            });
+            match newer {
+                None => {
+                    inner.latest = None;
+                    inner.installer = None;
+                    inner.phase = Phase::Latest;
+                }
+                Some(release) => {
+                    let artifact = release.artifact.unwrap_or(ArtifactJson { file_name: None, url: None, size: None, sha256: None });
+                    let url = artifact.url.filter(|u| u.starts_with("https://") || u.starts_with("http://"));
+                    let sha256 = artifact
+                        .sha256
+                        .map(|v| v.trim().to_ascii_lowercase())
+                        .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()));
+                    let version = normalize_version(&release.version);
+                    let skipped = release_is_suppressed(
+                        manual,
+                        resp.forced,
+                        inner.prefs.skipped_version.as_deref(),
+                        &version,
+                    );
+                    if skipped {
+                        inner.latest = None;
+                        inner.progress = None;
+                        inner.error = None;
+                        inner.installer = None;
+                        inner.phase = Phase::Idle;
+                    } else {
+                        let same_as_ready = inner.phase == Phase::Ready
+                            && inner.latest.as_ref().map(|l| l.view.version.as_str()) == Some(version.as_str());
+                        inner.latest = Some(Latest {
+                            view: LatestView {
+                                version: version.clone(),
+                                changelog: release.changelog.unwrap_or_default(),
+                                published_at: release.published_at,
+                                forced: resp.forced,
+                                file_name: artifact.file_name,
+                                size: artifact.size,
+                                url,
+                            },
+                            sha256,
+                        });
+                        if !same_as_ready {
+                            inner.installer = None;
+                            inner.phase = Phase::Available;
+                        }
+                        let already = inner.notified.as_deref() == Some(version.as_str());
+                        if !manual && (resp.forced || !already) {
+                            inner.notified = Some(version);
+                            notify = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Some(notify)
+}
+
 /// 查一次。`manual` 是用户点了「检查更新」：会忽略「跳过此版本」，也不发提醒（界面自己会显示结果）。
 fn check_blocking(app: &AppHandle, manual: bool) -> UpdateView {
     let updater = app.state::<Updater>();
@@ -413,69 +531,16 @@ fn check_blocking(app: &AppHandle, manual: bool) -> UpdateView {
 
     let result = fetch_latest(app, &base, &channel);
     let current = current_version(app);
-    let mut notify = false;
-    {
+    let applied = {
         let mut inner = lock(&updater.inner);
-        inner.prefs.last_checked = Some(now_ms());
-        match result {
-            Err(message) => {
-                inner.error = Some(message);
-                inner.phase = match before {
-                    Phase::Available | Phase::Ready if inner.latest.is_some() => before,
-                    _ => Phase::Error,
-                };
-            }
-            Ok(resp) => {
-                let newer = resp.latest.filter(|r| {
-                    resp.update_available
-                        && compare_versions(&r.version, &current) == Some(CmpOrdering::Greater)
-                });
-                match newer {
-                    None => {
-                        inner.latest = None;
-                        inner.installer = None;
-                        inner.phase = Phase::Latest;
-                    }
-                    Some(release) => {
-                        let artifact = release.artifact.unwrap_or(ArtifactJson { file_name: None, url: None, size: None, sha256: None });
-                        let url = artifact.url.filter(|u| u.starts_with("https://") || u.starts_with("http://"));
-                        let sha256 = artifact
-                            .sha256
-                            .map(|v| v.trim().to_ascii_lowercase())
-                            .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()));
-                        let version = release.version.trim().trim_start_matches(['v', 'V']).to_string();
-                        let same_as_ready = inner.phase == Phase::Ready
-                            && inner.latest.as_ref().map(|l| l.view.version.as_str()) == Some(version.as_str());
-                        inner.latest = Some(Latest {
-                            view: LatestView {
-                                version: version.clone(),
-                                changelog: release.changelog.unwrap_or_default(),
-                                published_at: release.published_at,
-                                forced: resp.forced,
-                                file_name: artifact.file_name,
-                                size: artifact.size,
-                                url,
-                            },
-                            sha256,
-                        });
-                        if !same_as_ready {
-                            inner.installer = None;
-                            inner.phase = Phase::Available;
-                        }
-                        let skipped = inner.prefs.skipped_version.as_deref() == Some(version.as_str());
-                        let already = inner.notified.as_deref() == Some(version.as_str());
-                        if !manual && (resp.forced || (!skipped && !already)) {
-                            inner.notified = Some(version);
-                            notify = true;
-                        }
-                    }
-                }
-            }
-        }
-        let prefs = inner.prefs.clone();
-        drop(inner);
-        save_prefs(app, &prefs);
-    }
+        apply_check_result(&mut inner, before, &current, manual, result)
+            .map(|notify| (notify, inner.prefs.clone()))
+    };
+    let Some((notify, prefs)) = applied else {
+        updater.checking.store(false, Ordering::SeqCst);
+        return snapshot(app);
+    };
+    save_prefs(app, &prefs);
     updater.checking.store(false, Ordering::SeqCst);
     emit(app);
     let view = snapshot(app);
@@ -710,7 +775,9 @@ fn launch_after_exit(installer: &Path, pid: u32) -> Result<(), String> {
     use std::process::Command;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     // PowerShell 单引号字符串里只有 ' 要转义（写成 ''）。
-    // NSIS 安装包：/P 只显示进度不用点下一步，/R 装完重新打开 Gandi 3，/UPDATE 是更新模式（不重建快捷方式）。
+    // 安装包参数：/UPDATE 更新模式（不问选项、装到原位置、不重建快捷方式），/R 装完重新打开 Gandi 3，/P 只显示进度。
+    // 定制安装器（installer/）把 /UPDATE、/R 当作 --update、--relaunch，/P 忽略；旧的 NSIS 安装包也认这三个，
+    // 所以新旧安装包都能这样调用。
     let quoted = installer.to_string_lossy().replace('\'', "''");
     let script = format!(
         "$ErrorActionPreference='SilentlyContinue'; Wait-Process -Id {pid} -Timeout 30; Start-Process -FilePath '{quoted}' -ArgumentList '/P','/R','/UPDATE'"
@@ -852,16 +919,17 @@ pub fn update_abort_install(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn update_skip(app: AppHandle, version: String) {
+pub fn update_skip(app: AppHandle, version: String) -> Result<(), String> {
     {
         let updater = app.state::<Updater>();
         let mut inner = lock(&updater.inner);
-        inner.prefs.skipped_version = Some(version.trim().trim_start_matches(['v', 'V']).to_string());
+        skip_release(&mut inner, &version).map_err(str::to_string)?;
         let prefs = inner.prefs.clone();
         drop(inner);
         save_prefs(&app, &prefs);
     }
     emit(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -904,8 +972,11 @@ pub async fn update_set_channel(app: AppHandle, channel: String) -> Result<Updat
 
 #[cfg(test)]
 mod tests {
-    use super::compare_versions;
-    use std::cmp::Ordering::*;
+    use super::{
+        apply_check_result, compare_versions, release_is_suppressed, skip_release, Latest, LatestResponse,
+        LatestView, Phase, Progress, ReleaseJson, Updater,
+    };
+    use std::{cmp::Ordering::*, path::PathBuf};
 
     #[test]
     fn compares_versions() {
@@ -920,5 +991,144 @@ mod tests {
         assert_eq!(compare_versions("1.4.0-alpha", "1.4.0-beta"), Some(Less));
         assert_eq!(compare_versions("0.2.0", "0.1.0"), Some(Greater));
         assert_eq!(compare_versions("abc", "1.0.0"), None);
+    }
+
+    #[test]
+    fn skipped_release_is_hidden_only_for_automatic_checks() {
+        assert!(release_is_suppressed(false, false, Some("1.2.0"), "1.2.0"));
+        assert!(!release_is_suppressed(true, false, Some("1.2.0"), "1.2.0"));
+        assert!(!release_is_suppressed(false, true, Some("1.2.0"), "1.2.0"));
+        assert!(!release_is_suppressed(false, false, Some("1.2.0"), "1.3.0"));
+    }
+
+    #[test]
+    fn skipping_visible_release_clears_the_update_state() {
+        let updater = Updater::default();
+        let mut inner = updater.inner.lock().unwrap();
+        inner.phase = Phase::Available;
+        inner.progress = None;
+        inner.latest = Some(Latest {
+            view: LatestView {
+                version: "1.2.0".to_string(),
+                changelog: String::new(),
+                published_at: None,
+                forced: false,
+                file_name: None,
+                size: None,
+                url: None,
+            },
+            sha256: None,
+        });
+
+        skip_release(&mut inner, "v1.2.0").unwrap();
+
+        assert!(inner.latest.is_none());
+        assert!(inner.installer.is_none());
+        assert!(inner.phase == Phase::Idle);
+        assert_eq!(inner.prefs.skipped_version.as_deref(), Some("1.2.0"));
+    }
+
+    #[test]
+    fn late_skip_cannot_hide_a_forced_update() {
+        let updater = Updater::default();
+        let mut inner = updater.inner.lock().unwrap();
+        inner.phase = Phase::Available;
+        inner.latest = Some(Latest {
+            view: LatestView {
+                version: "1.2.0".to_string(),
+                changelog: String::new(),
+                published_at: None,
+                forced: true,
+                file_name: None,
+                size: None,
+                url: None,
+            },
+            sha256: None,
+        });
+
+        assert!(skip_release(&mut inner, "v1.2.0").is_err());
+        assert!(inner.latest.is_some());
+        assert!(inner.phase == Phase::Available);
+        assert!(inner.prefs.skipped_version.is_none());
+    }
+
+    #[test]
+    fn skip_is_rejected_while_downloading_or_installing() {
+        for phase in [Phase::Downloading, Phase::Installing] {
+            let updater = Updater::default();
+            let mut inner = updater.inner.lock().unwrap();
+            inner.phase = phase;
+            inner.latest = Some(Latest {
+                view: LatestView {
+                    version: "1.2.0".to_string(),
+                    changelog: String::new(),
+                    published_at: None,
+                    forced: false,
+                    file_name: None,
+                    size: None,
+                    url: None,
+                },
+                sha256: None,
+            });
+
+            assert!(skip_release(&mut inner, "v1.2.0").is_err());
+            assert!(inner.latest.is_some());
+            assert!(inner.phase == phase);
+            assert!(inner.prefs.skipped_version.is_none());
+        }
+    }
+
+    #[test]
+    fn late_check_leaves_a_running_download_or_install_alone() {
+        for phase in [Phase::Downloading, Phase::Installing] {
+            let updater = Updater::default();
+            let mut inner = updater.inner.lock().unwrap();
+            inner.phase = phase;
+            inner.latest = Some(Latest {
+                view: LatestView {
+                    version: "1.2.0".into(),
+                    changelog: String::new(),
+                    published_at: None,
+                    forced: false,
+                    file_name: None,
+                    size: None,
+                    url: None,
+                },
+                sha256: None,
+            });
+            let installer = PathBuf::from("Gandi3-1.2.0-setup.exe");
+            if phase == Phase::Installing {
+                inner.installer = Some(installer.clone());
+                *updater.install_pending.lock().unwrap() = Some(installer.clone());
+            } else {
+                inner.progress = Some(Progress { downloaded: 42, total: Some(100) });
+            }
+            // The user skipped this version earlier, then found it through a manual check.
+            inner.prefs.skipped_version = Some("1.2.0".into());
+            inner.prefs.last_checked = Some(1);
+            let reply = LatestResponse {
+                update_available: true,
+                forced: false,
+                latest: Some(ReleaseJson {
+                    version: "1.2.0".into(),
+                    changelog: None,
+                    published_at: None,
+                    artifact: None,
+                }),
+            };
+            let before = if phase == Phase::Installing { Phase::Ready } else { Phase::Available };
+            assert_eq!(apply_check_result(&mut inner, before, "1.0.0", false, Ok(reply)), None);
+            assert_eq!(apply_check_result(&mut inner, before, "1.0.0", false, Err("offline".into())), None);
+            assert!(inner.phase == phase);
+            assert_eq!(inner.latest.as_ref().map(|l| l.view.version.as_str()), Some("1.2.0"));
+            assert_eq!(inner.prefs.last_checked, Some(1));
+            assert!(inner.error.is_none());
+            if phase == Phase::Installing {
+                assert_eq!(inner.installer.as_ref(), Some(&installer));
+                assert_eq!(updater.install_pending.lock().unwrap().as_ref(), Some(&installer));
+            } else {
+                assert_eq!(inner.progress.map(|p| p.downloaded), Some(42));
+            }
+        }
     }
 }

@@ -113,7 +113,7 @@
             return;
         }
         setBusy(true);
-        setTitle('正在安装 Gandi 3', '马上就好，别关窗口');
+        setTitle(info.update ? '正在更新 Gandi 3' : '正在安装 Gandi 3', '马上就好，别关窗口');
         $('progress-label').textContent = '正在写入文件…';
         $('bar').style.width = '0%';
         $('progress-pct').textContent = '0%';
@@ -124,15 +124,30 @@
                     dir: $('dir').value.trim(),
                     desktopShortcut: $('opt-desktop').checked,
                     startMenu: $('opt-start').checked,
-                    associateSb3: $('opt-sb3').checked
+                    associateSb3: $('opt-sb3').checked,
+                    update: Boolean(info.update)
                 }
             });
             setBusy(false);
+            // 客户端「重启并安装」：装完直接打开 Gandi 3，安装程序自己退出
+            if (info.relaunch) {
+                setTitle('更新好了', '正在打开 Gandi 3…');
+                show('done');
+                try {
+                    await invoke('launch', {path: launchPath});
+                    setTimeout(() => invoke('quit'), 600);
+                    return;
+                } catch (err) {
+                    fail(err, () => show('done'));
+                    return;
+                }
+            }
             setTitle('装好了', '去做点好玩的东西吧');
             show('done');
             $('btn-launch').focus();
         } catch (err) {
-            fail(err, () => {
+            // 更新失败「再试一次」直接重装；普通安装回到选项页
+            fail(err, info.update ? doInstall : () => {
                 setTitle('安装 Gandi 3', '按游戏引擎的样子重排的 Scratch 编辑器');
                 show('options');
             });
@@ -198,6 +213,13 @@
                     `已装有 ${i.installedVersion || '旧版本'} → 这次是 ${i.version}`
                 );
                 $('btn-install').textContent = i.installedVersion === i.version ? '重新安装' : '升级';
+            }
+            if (i.update) {
+                // 更新模式：不问选项，装到已安装的位置（快捷方式、关联保持原样）
+                setTitle('正在更新 Gandi 3', `${i.installedVersion || '旧版本'} → ${i.version}`);
+                requestAnimationFrame(() => win.show().then(() => win.setFocus()));
+                doInstall();
+                return;
             }
             show('options');
             validateDir();

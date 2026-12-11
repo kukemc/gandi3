@@ -10,6 +10,8 @@ import type {Anchor} from './model';
 import type {MessageQuote} from './chat';
 import {blockMissing} from './blockTarget';
 import {decodeMentions, encodeMentions, shiftMentions} from './mentions';
+import {rememberCollabUsers, useCollabUser} from '../identity';
+import AvatarFace from '../ui/AvatarFace';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -32,9 +34,14 @@ export const me = (): {uid: string; name: string} | null => {
     return p ? {uid: p.uid, name: p.name} : null;
 };
 
-export const Avatar: React.FC<{uid: string; name: string; small?: boolean}> = ({uid, name, small}) => (
-    <span className={`gc-avatar${small ? ' is-small' : ''}`} style={{background: colourOf(uid)}}>{name.slice(0, 1)}</span>
-);
+export const Avatar: React.FC<{uid: string; name: string; small?: boolean}> = ({uid, name, small}) => {
+    const user = useCollabUser(uid, name);
+    return (
+        <span className={`gc-avatar${small ? ' is-small' : ''}`} style={{background: colourOf(uid)}}>
+            <AvatarFace avatar={user.avatar} name={user.name || name} />
+        </span>
+    );
+};
 
 /** 成员名单（@ 补全用） */
 let membersCache: {room: string; list: {uid: string; name: string}[]} | null = null;
@@ -52,6 +59,7 @@ export const useMembers = (): {uid: string; name: string}[] => {
             if (loading) return;
             loading = true;
             void import('../client/api').then(m => m.api.room(room)).then(info => {
+                rememberCollabUsers(info.members);
                 const l = info.members.map(x => ({uid: x.uid, name: x.name}));
                 if (!dead) {
                     membersCache = {room, list: l};

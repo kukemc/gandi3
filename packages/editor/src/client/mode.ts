@@ -339,6 +339,29 @@ export interface HostDesktopCollabLaunch {
     autoClose?: boolean;
 }
 
+/** 协作里的一个人：协作服务按登录身份给出的资料。 */
+export interface HostCollabUser {
+    uid: string;
+    name: string;
+    /** 协作服务给的头像地址，可能为空串 */
+    avatar: string;
+}
+
+/**
+ * 协作账号资料由宿主决定（接入其他社区的协作时换成那边的账号体系）。
+ * 不提供时直接用协作服务给的名字和头像。
+ */
+export interface HostCollabIdentity {
+    /**
+     * 按 uid 给出要显示的名字 / 头像；返回 null 或不填某项就沿用协作服务的。
+     * 同一个 uid 编辑器只问一次（结果缓存），头像只接受 http(s) / data:image / blob: 地址。
+     */
+    resolveUser?: (user: HostCollabUser) => {name?: string; avatar?: string} | null
+        | Promise<{name?: string; avatar?: string} | null>;
+    /** 宿主账号资料变了（换头像、改昵称、切换账号体系）时通知编辑器清缓存重新问；返回取消订阅。 */
+    onChanged?: (handler: () => void) => () => void;
+}
+
 export interface HostDesktopCollabAuth {
     /** 打开项目管理器进行登录（桌面端账号登录统一收口在项目列表）。 */
     openSignIn: () => Promise<void> | void;
@@ -348,6 +371,11 @@ export interface HostDesktopCollabAuth {
     consumeLaunchRoom?: () => HostDesktopCollabLaunch | null;
     /** 订阅宿主随后切入的协作房间（例如在同一窗口加载已绑定协作的本地 .sb3）。 */
     onLaunchRoom?: (handler: (launch: HostDesktopCollabLaunch) => void) => () => void;
+    /**
+     * 告诉宿主启动时的协作房间进没进去。打开已绑定协作的作品时宿主不先载入本地副本，
+     * 进不去（离线、未登录、协作已关闭）时由宿主改为载入本地副本。
+     */
+    settleLaunchRoom?: (joined: boolean) => Promise<void>;
     /** 开启协作前确保当前作品已绑定并保存到一个本地 .sb3 文件。 */
     ensureLocalFile?: (title: string) => Promise<void>;
     /** 开启协作后将本地 .sb3 与云端协作房间绑定。 */
@@ -418,7 +446,7 @@ export interface HostDesktopUpdate {
     cancel: () => void;
     /** 关掉所有窗口后安装；有没保存的作品会先问 */
     install: () => Promise<void>;
-    skip: (version: string) => void;
+    skip: (version: string) => Promise<void>;
     setAutoCheck: (on: boolean) => void;
     setChannel: (channel: 'stable' | 'beta') => Promise<HostDesktopUpdateState>;
     /** 后台定时检查发现了新版本（只发给一个窗口，强制更新时发给所有窗口） */
@@ -550,6 +578,8 @@ export interface GandiClientBridge {
     desktopCli?: HostDesktopCli;
     // 桌面宿主统一管理的协作账号会话（登录在项目管理器中完成，编辑器窗口自动共享）。
     desktopCollabAuth?: HostDesktopCollabAuth;
+    /** 协作账号资料（名字、头像）的来源，见 HostCollabIdentity。 */
+    collabIdentity?: HostCollabIdentity;
     // 桌面版自动更新（检查、下载、安装）。不给就没有更新相关的界面。
     desktopUpdate?: HostDesktopUpdate;
     // 桌面宿主原生独立子窗口（把悬浮窗拖出主窗口成为真正的系统窗口，拖回自动合并）。

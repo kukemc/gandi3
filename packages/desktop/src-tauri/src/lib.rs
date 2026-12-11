@@ -109,6 +109,8 @@ fn spawn_or_focus_launcher(app: &AppHandle) -> Result<(), String> {
     .resizable(true)
     .decorations(false)
     .shadow(true)
+    // 开发者工具只给编辑器窗口（正式版也开着，方便调试作品和扩展），项目管理器不开（和 tauri.conf.json 里启动时那个窗口一致）。
+    .devtools(false)
     .use_https_scheme(true);
 
     let win = builder
@@ -183,6 +185,8 @@ fn spawn_or_focus_editor(
     .decorations(false)
     .shadow(true)
     .disable_drag_drop_handler()
+    // 正式版也允许在编辑器里打开开发者工具（F12 / Ctrl+Shift+I）。
+    .devtools(true)
     .use_https_scheme(true);
 
     let win = builder
