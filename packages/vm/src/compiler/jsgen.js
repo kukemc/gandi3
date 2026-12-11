@@ -1116,6 +1116,9 @@ class JSGenerator {
             return new TypedInput(
                 `runtime.ext_scratch3_sound._getTagVolume(${this.descendInput(node.tag).asSafe()})`,
                 TYPE_NUMBER);
+        case 'sound.volume':
+            // getVolume 原样交出 target.volume，不转换（作品文件里写成字符串的也照旧是字符串）
+            return new TypedInput('target.volume', TYPE_UNKNOWN);
         case 'motion.x':
             return new TypedInput('limitPrecision(target.x)', TYPE_NUMBER);
         case 'motion.y':
@@ -1796,6 +1799,8 @@ class JSGenerator {
         case 'hat.edge':
             this.isInHat = true;
             this.source += '{\n';
+            // 运行时已经在线程外求过条件、边沿触发了才建的这条线程（Runtime._pollEdgeHats）：不再求一遍，也不再让出
+            this.source += 'if (thread.edgePrefired) {\nthread.edgePrefired = false;\n} else {\n';
             // For exact Scratch parity, evaluate the input before checking old edge state.
             // Can matter if the input is not instantly evaluated.
             this.source += `const resolvedValue = ${this.descendInput(node.condition).asBoolean()};\n`;
@@ -1807,6 +1812,9 @@ class JSGenerator {
             this.retire();
             this.source += '}\n';
             this.source += 'yield;\n';
+            this.source += '}\n';
+            // 预先求过的线程没在 startHats 里跑过这一段，调度器第一次走它时直接进脚本体：和老路「hat 那一步让出、
+            // 下一次从让出处接着走」落在同一处
             this.source += '}\n';
             this.isInHat = false;
             break;
@@ -2035,6 +2043,32 @@ class JSGenerator {
         case 'sound.tagControl':
             this.source += `runtime.ext_scratch3_sound._tagControl(${this.descendInput(node.tag).asSafe()}, ` +
                 `"${sanitize(node.action)}");\n`;
+            break;
+        /*
+         * 原来走兼容层的几块声音积木，直接调积木本体（和解释器同一个函数）。输入交原值（asSafe，和兼容层交给
+         * 积木的一样），转换在本体里做：Cast.toNumber 的 -0、NaN 当 0 这些细节就不用在这里再抄一遍。
+         * 不认识的音效名在本体里什么都不做，但输入照样求值。
+         */
+        case 'sound.setEffect':
+            this.source += `runtime.ext_scratch3_sound._updateEffectOf(target, "${sanitize(node.effect)}", ` +
+                `${this.descendInput(node.value).asSafe()}, ${node.change});\n`;
+            break;
+        case 'sound.clearEffects':
+            this.source += 'runtime.ext_scratch3_sound._clearEffectsForTarget(target);\n';
+            break;
+        case 'sound.setVolume':
+            this.source += `runtime.ext_scratch3_sound._setVolumeOf(target, ${this.descendInput(node.volume).asSafe()}, ${node.change});\n`;
+            break;
+        case 'sound.stopAll':
+            // 调的就是兼容层会调的那个函数（irgen 已经确认它还是 VM 自己的），只是不进兼容层
+            this.source += `${this.evaluateOnce('runtime.getOpcodeFunction("sound_stopallsounds")')}();\n`;
+            break;
+        case 'sensing.setDragMode':
+            this.source += `target.setDraggable(${node.draggable});\n`;
+            break;
+        case 'motion.glide':
+        case 'motion.glideTo':
+            this.descendGlide(node);
             break;
 
         case 'motion.setRotationStyle':
@@ -2509,6 +2543,78 @@ class JSGenerator {
         } else {
             this.retire();
         }
+    }
+
+    /**
+     * 「在 () 秒内滑行到 x: () y: ()」「在 () 秒内滑行到 [角色]」，照「等待」的写法原生编译。
+     *
+     * 原来走兼容层：每一 tick 重新进一次兼容层生成器、init 一次积木工具、读写一次 stackFrame，每次滑行还建一个
+     * Timer。行为照 scratch3_motion 的 glide / glideTo 逐条抄（和兼容层一 tick 不差）：
+     * - 计时器是**墙钟**（new Timer()，不是场景时钟），和 glide 本体一样；暂停场景里滑行会跳，这是原有行为。
+     * - 时长 ≤ 0 不让出，当场到终点。否则这一 tick 先让出，之后每 tick：没到时间就按比例放到中间、再让出；
+     *   到了就放到终点、接着往下走。加速（warp）时和兼容层一样只在 isStuck() 时让出。
+     * - 「滑行到 [角色]」每 tick 都重新问一次目标在哪（getTargetXY），终点却只在第一次定下；问不到（角色没了）
+     *   就当场结束，不动。随机位置每 tick 也照样取两次随机数 —— 兼容层就是这样，随机数序列要对得上。
+     * - 输入只求值一次，按积木自己列输入的顺序。
+     * @param {object} node motion.glide / motion.glideTo 节点。
+     */
+    descendGlide (node) {
+        const values = {};
+        for (const name of node.order) {
+            const local = this.localVariables.next();
+            this.source += `var ${local} = ${this.descendInput(node.inputs[name]).asSafe()};\n`;
+            values[name] = local;
+        }
+        // 兼容层每次进积木都把仿真栈顶换成这块（调试箭头、发光看它）
+        this.source += `thread.stack[0] = "${sanitize(node.id)}";\n`;
+        const glideTo = node.kind === 'motion.glideTo';
+        const xy = this.localVariables.next();
+        const timer = this.localVariables.next();
+        const secs = this.localVariables.next();
+        const sx = this.localVariables.next();
+        const sy = this.localVariables.next();
+        const ex = this.localVariables.next();
+        const ey = this.localVariables.next();
+        const elapsed = this.localVariables.next();
+        const frac = this.localVariables.next();
+        const toNumber = 'globalState.Cast.toNumber';
+        const where = `runtime.ext_scratch3_motion._targetXYOf(${values.TO})`;
+        if (glideTo) {
+            this.source += `var ${xy} = ${where};\n`;
+            this.source += `if (${xy}) {\n`;
+        }
+        this.source += `var ${timer} = new globalState.Timer(); ${timer}.start();\n`;
+        this.source += `var ${secs} = ${toNumber}(${values.SECS});\n`;
+        this.source += `var ${sx} = target.x, ${sy} = target.y;\n`;
+        if (glideTo) {
+            this.source += `var ${ex} = ${toNumber}(${xy}[0]), ${ey} = ${toNumber}(${xy}[1]);\n`;
+        } else {
+            this.source += `var ${ex} = ${toNumber}(${values.X}), ${ey} = ${toNumber}(${values.Y});\n`;
+        }
+        this.source += `if (${secs} <= 0) {\n`;
+        this.source += `target.setXY(${ex}, ${ey});\n`;
+        this.source += '} else {\n';
+        this.yieldStuckOrNotWarp();
+        this.source += 'while (true) {\n';
+        if (glideTo) {
+            this.source += `if (!${where}) break;\n`;
+        }
+        this.source += `var ${elapsed} = ${timer}.timeElapsed();\n`;
+        this.source += `if (${elapsed} < ${secs} * 1000) {\n`;
+        this.source += `var ${frac} = ${elapsed} / (${secs} * 1000);\n`;
+        this.source += `target.setXY(${sx} + ${frac} * (${ex} - ${sx}), ${sy} + ${frac} * (${ey} - ${sy}));\n`;
+        this.yieldStuckOrNotWarp();
+        this.source += '} else {\n';
+        this.source += `target.setXY(${ex}, ${ey});\n`;
+        this.source += 'break;\n';
+        this.source += '}\n';
+        this.source += '}\n';
+        this.source += '}\n';
+        if (glideTo) {
+            this.source += '}\n';
+        }
+        // 让出过，别的脚本可能改了变量
+        this.resetVariableInputs();
     }
 
     yieldLoop () {

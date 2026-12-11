@@ -36,6 +36,7 @@ const TilemapRenderer = require('./tilemap/TilemapRenderer');
 
 
 const LayerManager = require('./LayerManager');
+const SpatialGrid = require('./SpatialGrid');
 // 只给测试用的参考实现，见该文件顶部的说明和四条红线。
 const CollisionReference = require('./CollisionReference');
 const CollisionMask = require('./CollisionMask');
@@ -45,8 +46,13 @@ const {indexOfFromEnds, removeAt} = require('./util/ordered-array');
 // Width * Height * Number of drawables at location
 const __cpuTouchingColorPixelCount = 4e4;
 
-/** 换上的矢量造型最多等这么久（毫秒）还没画好，就照原来那样先换上空图。见 updateDrawableSkinId。 */
-const SKIN_HOLD_MS = 500;
+/*
+ * 换上的矢量造型最多等这么久（毫秒）还没画好，就照原来那样先换上空图。见 updateDrawableSkinId。
+ * 原来是 500：作品刚开始、几个角色同时播逐帧动画时，排队的造型半秒内转不完，等过了就换成空图 —— 舞台上的
+ * 停一下远没有一闪一空难受。图片总会到（坏图在 _startImage 里会当场标成空的，picturePending 随即为假），
+ * 这个上限只防「永远不到」，所以放宽到两秒。
+ */
+const SKIN_HOLD_MS = 2000;
 
 // ------------------------------------------------------------------ 融合碰撞扫描
 //
@@ -307,8 +313,9 @@ const __fillColorPlans = (candidates, lv) => {
 //      备忘录活不过一帧，这是所有「我们没法用代次发现的变化」的兜底——尤其是
 //      gandi-engine 那几个扩展在自己的每帧钩子里换掉 `isTouching` / `isTouchingNearest`
 //      又换回来。warp 循环整个跑在一帧里，所以该命中的还是命中。
-//   2. 剪影代次 `CollisionMask.silhouetteEpoch()`：任何一张剪影被 `update` 过就作废。
-//      画笔皮肤往同一个 ImageData 里重写，靠身份比较发现不了。
+//   2. 参与扫描的每张剪影自己的版本号 `_maskVersion`（CollisionMask 在 `update` /
+//      `updateRegion` 时推，记在第 5 条的指纹里）。画笔皮肤往同一个数组里重写，靠身份比较
+//      发现不了。原来是一个全局代次：画笔层每帧画一笔，所有角色的备忘录跟着全部作废。
 //   3. 提问方的 `_collisionGen`：位置 / 方向 / 缩放 / 可见性 / 特效 / 皮肤 / 凸包，
 //      见 `Drawable` 里那一排 `_collisionGen++`。
 //   4. 候选集合**逐个**比对：id、`_allDrawables[id]` 的对象身份（id 位上换了个新
@@ -321,9 +328,6 @@ const __fillColorPlans = (candidates, lv) => {
 //      一个候选都没过包围盒预筛时这一趟省掉：那种情况答案只由包围盒决定，和取样无关。
 //
 // 这几条里任何一条不成立，就走全路径，全路径结束时再把备忘录重写一遍。
-
-/** `CollisionMask.silhouetteEpoch` 取成局部，省掉每次查询两次属性查找。 */
-const __silhouetteEpoch = CollisionMask.silhouetteEpoch;
 
 /**
  * 备忘录的命中统计。三个整数自增，量级在 1 ns 以下，留着是因为「命中率多少」是
@@ -342,7 +346,7 @@ const __memoStats = {hits: 0, misses: 0, tooMany: 0};
 const __MEMO_MAX_HOT = 16;
 
 /** 指纹里每个 drawable 占几格。 */
-const __FP_STRIDE = 11;
+const __FP_STRIDE = 13;
 
 /**
  * 把一个 drawable 上「会改变碰撞语义、又不经过代次」的引用抄进指纹数组。
@@ -367,6 +371,10 @@ const __fingerprint = (d, fp, base) => {
     fp[base + 8] = sil ? sil._height : 0;
     fp[base + 9] = sil ? sil._colorData : null;
     fp[base + 10] = sil ? sil._getColor : null;
+    // 剪影本身和它的版本号（CollisionMask 在 update / updateRegion 时推）：画笔层往同一个数组里
+    // 局部写，身份比不出来，只能看版本。原来这里靠一个全局代次，任何一张剪影变了所有备忘录都作废。
+    fp[base + 11] = sil;
+    fp[base + 12] = sil ? sil._maskVersion : 0;
 };
 
 /**
@@ -382,9 +390,14 @@ const __fingerprintSame = (d, fp, base) => {
     if (fp[base + 6] !== d._transformedHullPoints) return false;
     if (!skin) return true;
     if (fp[base + 2] !== skin.isTouchingNearest || fp[base + 3] !== skin.isTouchingLinear) return false;
+    // 剪影是用到时才读回的（画笔层、场景层、画布类皮肤）：画过了还没读回，版本号还是旧的，
+    // 但下一次查询一读回答案就变了。这种时候不认备忘录。
+    if (skin._silhouetteDirty === true || skin._silhouetteStale === true) return false;
     const sil = skin._silhouette;
+    if (fp[base + 11] !== sil) return false;
     if (!sil) return fp[base + 4] === null && fp[base + 5] === null;
-    return fp[base + 4] === sil.isTouchingNearest && fp[base + 5] === sil.isTouchingLinear &&
+    return fp[base + 12] === sil._maskVersion &&
+        fp[base + 4] === sil.isTouchingNearest && fp[base + 5] === sil.isTouchingLinear &&
         fp[base + 7] === sil._width && fp[base + 8] === sil._height &&
         fp[base + 9] === sil._colorData && fp[base + 10] === sil._getColor;
 };
@@ -399,9 +412,10 @@ const __fingerprintSame = (d, fp, base) => {
  */
 const __memoValid = (renderer, self, memo, candidateIDs) => {
     const n = candidateIDs.length;
+    // 剪影动没动不再看全局代次，看参与扫描的那几张各自的版本号（指纹第 11、12 格）。没有候选过
+    // 预筛时答案只由包围盒决定，和任何剪影的像素无关。
     if (memo.n !== n ||
         memo.frame !== renderer._collisionFrame ||
-        memo.epoch !== __silhouetteEpoch() ||
         memo.selfGen !== self._collisionGen ||
         memo.selfHull !== self._transformedHullPoints) return false;
 
@@ -451,7 +465,6 @@ const __memoStore = (renderer, self, candidateIDs, candidates, result) => {
     if (memo === null || memo.ids.length !== n) {
         memo = self._touchMemo = {
             frame: 0,
-            epoch: 0,
             selfGen: 0,
             selfHull: null,
             n: 0,
@@ -490,7 +503,6 @@ const __memoStore = (renderer, self, candidateIDs, candidates, result) => {
     }
     memo.n = n;
     memo.frame = renderer._collisionFrame;
-    memo.epoch = __silhouetteEpoch();
     memo.selfGen = self._collisionGen;
     memo.selfHull = self._transformedHullPoints;
     memo.result = result;
@@ -716,6 +728,16 @@ class RenderWebGL extends EventEmitter {
         }
         /** 碰撞结果备忘录的帧代次，见文件顶上那段说明。 */
         this._collisionFrame = 0;
+        /**
+         * 空间网格（见 SpatialGrid）：第一次有人问「谁挨着谁」时才建。
+         * @type {?SpatialGrid}
+         */
+        this._spatialGrid = null;
+        /** 网格问句的暂存：挨着的条目、候选下标。只在不调外部代码的那一段里用，嵌套问句碰不到。 */
+        this._sgNear = [];
+        this._sgIdx = [];
+        /** pick 的票数，按候选下标。 */
+        this._pickHits = new Int32Array(64);
         this._tilesThisFrame = 0;
         this._tileDeadline = 0;
         /** Set by _drawTiled when a tile had to be stood in for: the next frame must be drawn too. */
@@ -871,6 +893,13 @@ class RenderWebGL extends EventEmitter {
         // tw: track id of pen skin
         this._penSkinId = null;
 
+        /**
+         * 所有活着的画笔层（PenSkin 建的时候自己登记、dispose 时注销，扩展经 exports 自己 new 的也算）。
+         * syncPenViews 只看它们。
+         * @type {Set<PenSkin>}
+         */
+        this._penSkins = new Set();
+
         this.useHighQualityRender = false;
 
         this.offscreenTouching = false;
@@ -879,6 +908,35 @@ class RenderWebGL extends EventEmitter {
 
         // post effects should be redrawn or not
         this.peDirty = true;
+
+        /**
+         * 场景帧缓冲（见 _createFBO）。对外的 `renderer.fbo` 是取值器，被读就记下这一帧（_fboReadFrame）：
+         * 没有后处理、没有光照时场景直接画进默认帧缓冲（见 _canDrawDirect），不再「先画进 FBO、再整屏拷到屏幕」；
+         * 有人读 `fbo`（老扩展拿它的颜色纹理）就退回老路径，让那张纹理里是这一帧的画面。
+         * 渲染器自己用 `_fbo`，不经过取值器。
+         * @type {?object}
+         */
+        this._fbo = null;
+        /** 最近一次有人从外面读 `renderer.fbo` 时的帧号。 */
+        this._fboReadFrame = -Infinity;
+        /** 渲染器自己在读 fbo（同步、后处理、光照合成）时为真，这时的读不记帧号。 */
+        this._fboInternal = false;
+        /** requireSceneTexture 的引用计数：大于 0 时一律走 FBO 老路径。 */
+        this._sceneTextureUsers = 0;
+        /** 上一帧走的是不是直画路径；换路径的那一帧整帧重画（FBO 里可能是旧画面）。 */
+        this._directDraw = false;
+        /** 两条路径各画了几帧，给探针看；产品代码不读。 */
+        this._drawPathStats = {direct: 0, fbo: 0};
+        /** 默认帧缓冲有没有深度缓冲，见 _hasDepthBuffer。上下文重建时清掉重问。 */
+        this._contextHasDepth = null;
+
+        /**
+         * 舞台缓冲的像素预算（见 setPixelBudget）。默认不限：缓冲 = CSS 尺寸 × devicePixelRatio，和原来一样。
+         * @type {{maxRatio: number, maxPixels: number, minRatio: number}}
+         */
+        this._pixelBudget = {maxRatio: Infinity, maxPixels: Infinity, minRatio: 0.5};
+        /** 最近一次 resize 要的 CSS 尺寸；改预算时照它重算缓冲。 */
+        this._requestedSize = null;
 
         this._createGeometry();
 
@@ -1005,7 +1063,8 @@ class RenderWebGL extends EventEmitter {
         this._pickBufferInfo = null;
         this._queryBufferInfo = null;
         // The old framebuffer went with the context; deleting it would be an error.
-        this.fbo = null;
+        this._fbo = null;
+        this._contextHasDepth = null;
         this.onNativeSizeChanged({newSize: this._nativeSize});
         this._createFBO(gl, gl.canvas.width, gl.canvas.height);
         this._gandiShaderManager.restoreContext(this._bufferInfo);
@@ -1041,39 +1100,107 @@ class RenderWebGL extends EventEmitter {
         this.layerManager = new LayerManager(this);
     }
 
+    /**
+     * 场景帧缓冲。外面（扩展、后处理）读它时记下这一帧，接下来一段时间 draw() 走「先画进 FBO」的老路径，
+     * 让它的颜色纹理里是当帧的画面。见 _canDrawDirect。
+     * @type {?object}
+     */
+    get fbo () {
+        // 渲染器自己的后处理 / 同步着色器读它不算（_fboInternal），不然走过一帧老路径就永远回不来
+        if (!this._fboInternal) this._fboReadFrame = this._frameId;
+        return this._fbo;
+    }
+
+    set fbo (value) {
+        this._fbo = value;
+    }
+
+    /**
+     * 要用场景纹理（`fbo.attachments[0]`）的人先登记，用完调返回的函数。登记着的时候 draw() 一律先画进 FBO。
+     * 只读 `renderer.fbo` 不登记的老扩展也认（见 fbo 取值器），登记是给新代码的明确说法，第一帧就对。
+     * @returns {function(): void} 撤销登记。
+     */
+    requireSceneTexture () {
+        this._sceneTextureUsers++;
+        this.dirty = true;
+        let released = false;
+        return () => {
+            if (released) return;
+            released = true;
+            this._sceneTextureUsers--;
+            this.dirty = true;
+        };
+    }
+
+    /**
+     * 这一帧能不能直接画进默认帧缓冲（不经过 FBO、不做整屏拷贝）。
+     *
+     * 老路径是：场景画进 this.fbo → 绑默认帧缓冲、清屏 → GandiSync 把 fbo 的颜色纹理整屏画一遍 → 跑后处理 →
+     * 画不受后处理影响的那段。没有后处理、没有光照的时候，中间那次整屏拷贝什么都没改变，却要多读写一整屏
+     * （2400×1080 的手机一帧约 20 MB 带宽），在 tiler 架构的手机 GPU 上还会打断 tile 内合并。
+     *
+     * 只要下面任何一条不满足就退回老路径（和原来逐帧一样）：
+     * - 没有在用的后处理效果（bypass 为真的不算），后处理管理器的方法没被换过；
+     * - 光照没开（光照画进自己的浮点目标，再合成进 fbo）；
+     * - 没人登记要场景纹理（requireSceneTexture），最近 FBO_READ_GRACE_FRAMES 帧里也没人从外面读过 `renderer.fbo`；
+     * - `_drawThese` 还是渲染器自己的：包了它的扩展（fx 的绘制桥、裁剪与混合）可能在里面拷当前帧缓冲、
+     *   认帧缓冲，保守起见照老路径画。
+     * @returns {boolean} 能直画。
+     * @private
+     */
+    _canDrawDirect () {
+        if (!RenderWebGL.DIRECT_DRAW_ENABLED || this._sceneTextureUsers > 0) return false;
+        if (this._frameId - this._fboReadFrame <= RenderWebGL.FBO_READ_GRACE_FRAMES) return false;
+        if (this._drawThese !== OWN_DRAW_THESE) return false;
+        if (this.lighting.active) return false;
+        const manager = this._gandiShaderManager;
+        if (manager.execPostProcessingRender !== OWN_EXEC_POST_PROCESSING || manager.sync !== OWN_SYNC) return false;
+        const effects = manager.postProcessing;
+        for (let i = 0; i < effects.length; i++) {
+            // 和 GandiShader.render 的判断一样：bypass > 0 才是关着
+            if (effects[i] && !(effects[i].bypass > 0)) return false;
+        }
+        return true;
+    }
+
     _createFBO (gl, width, height) {
-        if (this.fbo) {
-            gl.deleteFramebuffer(this.fbo.framebuffer);
+        if (this._fbo) {
+            gl.deleteFramebuffer(this._fbo.framebuffer);
             // 深度缓冲是这里自己加的，跟着删；颜色纹理照旧（别处可能还拿着）
-            for (const attachment of this.fbo.attachments || []) {
+            for (const attachment of this._fbo.attachments || []) {
                 if (typeof WebGLRenderbuffer !== 'undefined' && attachment instanceof WebGLRenderbuffer) {
                     gl.deleteRenderbuffer(attachment);
                 }
             }
-            this.fbo = null;
+            this._fbo = null;
         }
         // 带一份深度（和模板）缓冲：成批画一大群角色时先画不透明像素要用，见 _drawInstancedRun。
-        this.fbo = twgl.createFramebufferInfo(gl, [{
+        this._fbo = twgl.createFramebufferInfo(gl, [{
             width: width,
             height: height,
             min: gl.LINEAR,
             mag: gl.LINEAR,
             wrap: gl.CLAMP_TO_EDGE
         }, {format: gl.DEPTH_STENCIL}]);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo.framebuffer);
-        this.fbo.hasDepth = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this._fbo.framebuffer);
+        this._fbo.hasDepth = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
 
     /**
      * 画布的默认帧缓冲有没有深度缓冲（建上下文时没关 depth 就有）。成批画一大群角色时用它先画
-     * 不透明像素，见 _drawInstancedRun。上下文丢了重建会变，所以每帧问；getContextAttributes 是本地查询。
+     * 不透明像素，见 _drawInstancedRun。上下文创建后属性不变，问一次记下；上下文重建时 restoreContext 清掉重问
+     * （原来每帧调 getContextAttributes，每次都新建一个对象）。
      * @returns {boolean} 有。
      * @private
      */
     _hasDepthBuffer () {
-        const attrs = this._gl.getContextAttributes();
-        return Boolean(attrs && attrs.depth);
+        if (this._contextHasDepth === null) {
+            const attrs = this._gl.getContextAttributes();
+            if (!attrs) return false; // 上下文丢了：先不记
+            this._contextHasDepth = Boolean(attrs.depth);
+        }
+        return this._contextHasDepth;
     }
 
     /**
@@ -1177,12 +1304,62 @@ class RenderWebGL extends EventEmitter {
         twgl.setTextureParameters(this._gl, texture, {minMag});
     }
 
+    /**
+     * 舞台缓冲的像素预算：缓冲 = CSS 尺寸 × min(devicePixelRatio, maxRatio, √(maxPixels ÷ CSS 面积))，
+     * 但不低于 minRatio 倍（再低就糊得没法看了，宁可慢）。
+     *
+     * 为什么要：手机 DPR 3、4K 屏全屏时缓冲动辄八百万像素以上，每帧清屏、画背景、合成都按像素算，
+     * 填充率先到顶；而 Scratch 作品的画面大多是放大的位图和矢量，DPR 2 以上肉眼几乎分不出来。
+     * 默认不限（和原来一样）；编辑器只在播放器 / 全屏时设（见 editor 的 Engine.setStageDisplaySize）。
+     * 改了立刻按上一次 resize 的尺寸重算缓冲。
+     * @param {?{maxRatio?: number, maxPixels?: number, minRatio?: number}} budget 不给或给 null 就是不限。
+     * @param {boolean} [apply] false 时只记下，等调用方紧接着自己 resize（省一次重建帧缓冲）。
+     */
+    setPixelBudget (budget, apply = true) {
+        const next = {
+            maxRatio: budget && budget.maxRatio > 0 ? budget.maxRatio : Infinity,
+            maxPixels: budget && budget.maxPixels > 0 ? budget.maxPixels : Infinity,
+            minRatio: budget && budget.minRatio > 0 ? budget.minRatio : 0.5
+        };
+        const old = this._pixelBudget;
+        if (old.maxRatio === next.maxRatio && old.maxPixels === next.maxPixels && old.minRatio === next.minRatio) return;
+        this._pixelBudget = next;
+        if (apply && this._requestedSize) this.resize(this._requestedSize[0], this._requestedSize[1]);
+    }
+
+    /**
+     * 按像素预算算出这个 CSS 尺寸实际用几倍（见 setPixelBudget）。没设预算就是 devicePixelRatio，和原来一样。
+     * @param {number} cssWidth CSS 宽。
+     * @param {number} cssHeight CSS 高。
+     * @returns {number} 倍数。
+     */
+    effectivePixelRatio (cssWidth, cssHeight) {
+        const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+        const {maxRatio, maxPixels, minRatio} = this._pixelBudget;
+        let ratio = Math.min(dpr, maxRatio);
+        const area = cssWidth * cssHeight;
+        if (maxPixels !== Infinity && area > 0) ratio = Math.min(ratio, Math.sqrt(maxPixels / area));
+        // 下限只拦预算压出来的低倍数，不把本来就低的 DPR 抬上去
+        return ratio < dpr ? Math.max(ratio, Math.min(minRatio, dpr)) : dpr;
+    }
+
     resize (pixelsWide, pixelsTall) {
         this.dirty = true;
         const {canvas} = this._gl;
-        const pixelRatio = window.devicePixelRatio || 1;
-        const newWidth = pixelsWide * pixelRatio;
-        const newHeight = pixelsTall * pixelRatio;
+        this._requestedSize = [pixelsWide, pixelsTall];
+        const budget = this._pixelBudget;
+        let newWidth;
+        let newHeight;
+        if (budget.maxRatio === Infinity && budget.maxPixels === Infinity) {
+            // 没设预算：和原来逐字一样（画布宽高赋小数时浏览器自己取整）
+            const pixelRatio = window.devicePixelRatio || 1;
+            newWidth = pixelsWide * pixelRatio;
+            newHeight = pixelsTall * pixelRatio;
+        } else {
+            const pixelRatio = this.effectivePixelRatio(pixelsWide, pixelsTall);
+            newWidth = Math.max(1, Math.round(pixelsWide * pixelRatio));
+            newHeight = Math.max(1, Math.round(pixelsTall * pixelRatio));
+        }
 
         // Certain operations, such as moving the color picker, call `resize` once per frame, even though the canvas
         // size doesn't change. To avoid unnecessary canvas updates, check that we *really* need to resize the canvas.
@@ -1376,6 +1553,44 @@ class RenderWebGL extends EventEmitter {
     }
 
     /**
+     * 按给的先后把这几张矢量造型转成图片，最多等 timeoutMs。编辑器点绿旗前用：作品一开始就要换上的造型
+     * 先转好，开头几帧不闪空；和 loadAllPictures 不同，到点就放行，剩下的照常排队转。
+     * @param {Array.<number>} skinIds 皮肤 id，排在前面的先转；重复的、不是矢量的、已经转好的跳过。
+     * @param {{concurrency?: number, timeoutMs?: number}} [options] 同时几张；总共最多等多久。
+     * @returns {Promise<number>} 放行时还有几张没转好（0 = 都好了）。
+     */
+    async loadPictures (skinIds, {concurrency = 8, timeoutMs = 400} = {}) {
+        const seen = new Set();
+        const skins = [];
+        for (const id of skinIds) {
+            const skin = this._allSkins[id];
+            if (seen.has(skin) || !(skin instanceof SVGSkin) || !skin.picturePending()) continue;
+            seen.add(skin);
+            skins.push(skin);
+        }
+        if (skins.length === 0) return 0;
+        const deadline = performance.now() + timeoutMs;
+        let next = 0;
+        const worker = async () => {
+            // 过了时限就不再开新的：在飞的那几张转完自己会被画上，不用再等
+            while (next < skins.length && performance.now() < deadline) {
+                await skins[next++].whenPictureReady();
+            }
+        };
+        const workers = [];
+        for (let i = 0; i < Math.min(concurrency, skins.length); i++) workers.push(worker());
+        let timer = null;
+        await Promise.race([
+            Promise.all(workers),
+            new Promise(resolve => {
+                timer = setTimeout(resolve, timeoutMs);
+            })
+        ]);
+        clearTimeout(timer);
+        return skins.filter(skin => skin.picturePending()).length;
+    }
+
+    /**
      * 视频皮肤此刻的状态（积木用）。
      * @param {!int} skinId the ID for the skin.
      * @returns {?object} 见 MediaSkin#info；不是视频皮肤返回 null。
@@ -1479,14 +1694,19 @@ class RenderWebGL extends EventEmitter {
      * 把画笔画布挪到那一块。画笔层只有屏幕那么大，不往外扩；镜头没动时什么都不做。
      */
     syncPenViews () {
-        const all = this._allDrawables;
-        for (let id = 0; id < all.length; id++) {
-            const drawable = all[id];
-            const skin = drawable && drawable.skin;
-            if (!skin || typeof skin.setView !== 'function') continue;
-            const m = drawable.customizedProjection || this._projection;
-            const view = viewOfProjection(m);
-            if (view) skin.setView(view[0], view[1], view[2], view[3]);
+        /*
+         * 只看画笔层自己和穿着它的 drawable。以前这里从 0 扫到 _allDrawables.length：删掉的克隆体留下的
+         * 空洞不会让数组变短，作品克隆过多少次这里就扫多少格，每帧一次、每次图章再一次，越跑越卡，
+         * 只有刷新能恢复。
+         */
+        const skins = this._penSkins;
+        if (!skins || skins.size === 0) return;
+        for (const skin of skins) {
+            for (const drawable of skin._alteredDrawables) {
+                const m = drawable.customizedProjection || this._projection;
+                const view = viewOfProjection(m);
+                if (view) skin.setView(view[0], view[1], view[2], view[3]);
+            }
         }
     }
 
@@ -1691,6 +1911,8 @@ class RenderWebGL extends EventEmitter {
         // tw: implement high quality render
 
         drawable.skin = null;
+        // 空间网格：新来的要登记（构造时代次是直接写的，没经过设值器）
+        this._spatialNote(drawable);
 
         return drawableID;
     }
@@ -1767,6 +1989,8 @@ class RenderWebGL extends EventEmitter {
         const offstageKey = drawable._offstageKey;
         drawable.dispose();
         delete this._allDrawables[drawableID];
+        // 空间网格：下次问句前把它摘掉
+        this._spatialNote(drawable);
 
         if (offstageKey !== null) {
             this._removeFromOffstage(drawableID, offstageKey);
@@ -2092,6 +2316,7 @@ class RenderWebGL extends EventEmitter {
         offstage.list.splice(end, 0, drawableID);
         offstage.groupOf.set(drawableID, group);
         this._allDrawables[drawableID]._offstageKey = key;
+        this._spatialNote(this._allDrawables[drawableID]);
     }
 
     /**
@@ -2103,6 +2328,7 @@ class RenderWebGL extends EventEmitter {
         const offstage = this._offstage.get(key);
         const drawable = this._allDrawables[drawableID];
         if (drawable) drawable._offstageKey = null;
+        this._spatialNote(drawable);
         if (!offstage) return;
         const index = offstage.list.indexOf(drawableID);
         if (index !== -1) removeAt(offstage.list, index);
@@ -2465,9 +2691,35 @@ class RenderWebGL extends EventEmitter {
 
 
         const gl = this._gl;
-        if (this._gandiShaderManager.isSupported) {
-
-            // 绘制受 shader 影响的部分
+        // 直画：没有后处理、没有光照、没有分层、没人要场景纹理时，整张表一遍画进默认帧缓冲，省掉画进 fbo
+        // 再整屏拷回屏幕的那一趟（见 _canDrawDirect）。像素和老路径一致：老路径的 GandiSync 只是原样拷贝。
+        const direct = this._gandiShaderManager.isSupported &&
+            !(unshadedIdx < this._drawList.length) && this._canDrawDirect();
+        if (direct !== this._directDraw) {
+            // 换路径的这一帧整帧重画：从直画切回来时 fbo 里还是很久以前的画面
+            this._directDraw = direct;
+            this.dirty = true;
+        }
+        if (direct) {
+            this._drawPathStats.direct++;
+            this.dirty = false;
+            this.peDirty = false;
+            this._doExitDrawRegion();
+            twgl.bindFramebufferInfo(gl, null);
+            gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+            gl.clearColor(...this._backgroundColor4f);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            this._drawThese(this._drawList, ShaderManager.DRAW_MODE.default, this._projection, {
+                framebufferWidth: gl.canvas.width,
+                framebufferHeight: gl.canvas.height,
+                allowTiles: true,
+                // 默认帧缓冲是 alpha: false，拷背景要用 RGB
+                composite: this._compositeTarget(this._compositeTargets.screen, null, 'rgb8'),
+                earlyZ: this._hasDepthBuffer()
+            });
+        } else if (this._gandiShaderManager.isSupported) {
+            this._drawPathStats.fbo++;
+            // 绘制受 shader 影响的部分。下面渲染器自己读场景帧缓冲一律用 _fbo：读 `fbo` 取值器表示「外面有人要」。
             if (this.dirty) {
                 // should redraw all elements
                 this.peDirty = true; // if dirty, peDirty should be true (force to redraw post effects)
@@ -2481,12 +2733,12 @@ class RenderWebGL extends EventEmitter {
                     // 裁剪与混合扩展钩住 gl.bindFramebuffer，只把 null 和 this.fbo.framebuffer 认成主画布；
                     // 光照开启时主场景画进 lighting._targets.sceneFramebuffer，重新绑定一次让扩展识别主画布，
                     // 否则受光一遍里所有角色的裁剪框和混合模式都会静默失效。
-                    const savedFbo = this.fbo;
-                    this.fbo = {framebuffer: this.lighting._targets.sceneFramebuffer};
+                    const savedFbo = this._fbo;
+                    this._fbo = {framebuffer: this.lighting._targets.sceneFramebuffer};
                     gl.bindFramebuffer(gl.FRAMEBUFFER, this.lighting._targets.sceneFramebuffer);
-                    this.fbo = savedFbo;
+                    this._fbo = savedFbo;
                 } else {
-                    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo.framebuffer);
+                    gl.bindFramebuffer(gl.FRAMEBUFFER, this._fbo.framebuffer);
                     gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
                 }
                 gl.clearColor(...this._backgroundColor4f);
@@ -2503,17 +2755,17 @@ class RenderWebGL extends EventEmitter {
                     // 只绘制 unshadedIdx 之前 (即绘制受shader影响的部分)
                     endIndex: unshadedIdx,
                     // 不开光照时画进 this.fbo，它带深度缓冲
-                    earlyZ: !lit && Boolean(this.fbo && this.fbo.hasDepth),
+                    earlyZ: !lit && Boolean(this._fbo && this._fbo.hasDepth),
                     // 舞台合成拷背景的地方：开光照是浮点场景目标，不开是 this.fbo。
                     composite: lit ?
                         this._compositeTarget(this._compositeTargets.scene,
                             this.lighting._targets.sceneFramebuffer, 'rgba16f') :
-                        this._compositeTarget(this._compositeTargets.scene, this.fbo.framebuffer, 'rgba8')
+                        this._compositeTarget(this._compositeTargets.scene, this._fbo.framebuffer, 'rgba8')
                 });
                 if (lit) {
                     this._doExitDrawRegion();
                     this._regionId = null;
-                    this.lighting.endFrame(this.fbo);
+                    this.lighting.endFrame(this._fbo);
                 }
             }
 
@@ -2523,13 +2775,18 @@ class RenderWebGL extends EventEmitter {
             gl.clearColor(...this._backgroundColor4f);
             gl.clear(gl.COLOR_BUFFER_BIT);
 
-            // draw the synced effects
-            this._gandiShaderManager.sync();
-
             const peDirty = this.peDirty;
-            if (this.peDirty) {
-                // execute post effects
-                this.peDirty = this._gandiShaderManager.execPostProcessingRender();
+            // 同步和后处理着色器读 `this._render.fbo` 是渲染器自己的事，不算外面有人要场景纹理
+            this._fboInternal = true;
+            try {
+                // draw the synced effects
+                this._gandiShaderManager.sync();
+                if (this.peDirty) {
+                    // execute post effects
+                    this.peDirty = this._gandiShaderManager.execPostProcessingRender();
+                }
+            } finally {
+                this._fboInternal = false;
             }
 
             // 继续绘制不受 shader 影响的部分
@@ -2579,7 +2836,8 @@ class RenderWebGL extends EventEmitter {
             this.dirty = true;
         }
 
-        this.emit('CanvasRenderReady', gl.canvas);
+        // 没人听（不录屏）就不发：emit 每次都要查一遍监听表
+        if (this.listenerCount('CanvasRenderReady') !== 0) this.emit('CanvasRenderReady', gl.canvas);
         if (this._snapshotCallbacks.length > 0) {
             const snapshot = gl.canvas.toDataURL();
             this._snapshotCallbacks.forEach(cb => cb(snapshot));
@@ -2982,7 +3240,14 @@ class RenderWebGL extends EventEmitter {
 
     _isTouchingColorGpuFin (bounds, color3b, stop) {
         const gl = this._gl;
-        const pixels = new Uint8Array(Math.floor(bounds.width * (bounds.height - stop) * 4));
+        // 回读缓冲复用：800 个克隆体各查一次时原来每次 new 一块（最大是整个查询缓冲那么大），
+        // 全是转手就扔的垃圾。只增不减；扫描只看前 length 个字节。
+        const length = Math.floor(bounds.width * (bounds.height - stop) * 4);
+        let buffer = this._touchingColorReadback;
+        if (!buffer || buffer.length < length) {
+            buffer = this._touchingColorReadback = new Uint8Array(length);
+        }
+        const pixels = buffer.length === length ? buffer : buffer.subarray(0, length);
         gl.readPixels(0, 0, bounds.width, (bounds.height - stop), gl.RGBA, gl.UNSIGNED_BYTE, pixels);
 
         if (this._debugCanvas) {
@@ -3238,7 +3503,7 @@ class RenderWebGL extends EventEmitter {
             return false;
         }
 
-        candidateIDs =(candidateIDs || this._drawList).filter(id => {
+        const pickable = id => {
             const drawable = this._allDrawables[id];
             // default pick list ignores visible and ghosted sprites.
             if (drawable.getVisible() && drawable.getUniforms().u_ghost !== 0) {
@@ -3251,12 +3516,31 @@ class RenderWebGL extends EventEmitter {
                 return true;
             }
             return false;
-        });
+        };
+        // 没给候选表时先问空间网格要「点附近的」：它是 _drawList 的子序列，少掉的只有一定够不着的，
+        // 所以下面的筛选结果逐项不变。筛选途中有 drawable 记了脏（换 mip 之类把别的角色的包围盒改了），
+        // 网格那份就不作数了，整张表重来一遍。
+        let list = null;
+        if (!candidateIDs) {
+            const near = this._spatialDrawListNear(bounds.left, bounds.right, bounds.bottom, bounds.top, true);
+            const grid = this._spatialGrid;
+            if (near !== null && grid !== null) {
+                const version = grid.version;
+                list = near.filter(pickable);
+                if (this._spatialGrid !== grid || grid.version !== version) list = null;
+            }
+        }
+        candidateIDs = list === null ? (candidateIDs || this._drawList).filter(pickable) : list;
         if (candidateIDs.length === 0) {
             return false;
         }
 
-        const hits = [];
+        // 每个候选在 3×3 里赢了几个像素。原来是按 id 下标的稀疏数组 + for...in（还会把 -1 当成字符串键），
+        // 这里按候选下标计数：票数最多的赢，同票取 id 最小的——for...in 按整数键升序走、只在严格更多时换人，
+        // 原来就是这个结果。
+        const n = candidateIDs.length;
+        const hits = this._pickHits && n <= this._pickHits.length ? this._pickHits : (this._pickHits = new Int32Array(n * 2));
+        hits.fill(0, 0, n);
         const worldPos = twgl.v3.create(0, 0, 0);
         // 点选按看得见的像素算，地图层也一样（见 drawableTouching）；出这个函数前要拨回去
         this.tilemap.picking = true;
@@ -3269,11 +3553,11 @@ class RenderWebGL extends EventEmitter {
                     // Check candidates in the reverse order they would have been
                     // drawn. This will determine what candiate's silhouette pixel
                     // would have been drawn at the point.
-                    for (let d = candidateIDs.length - 1; d >= 0; d--) {
+                    for (let d = n - 1; d >= 0; d--) {
                         const id = candidateIDs[d];
                         const drawable = this._allDrawables[id];
                         if (drawable.isTouching(worldPos)) {
-                            hits[id] = (hits[id] || 0) + 1;
+                            hits[d]++;
                             break;
                         }
                     }
@@ -3284,16 +3568,23 @@ class RenderWebGL extends EventEmitter {
         }
 
         // Bias toward selecting anything over nothing
-        hits[RenderConstants.ID_NONE] = 0;
-
+        // 票数按 id 合计（调用方给的候选表里同一个 id 出现两次时，原来的稀疏数组也是按 id 累加的）。
+        // 有票的最多 9 个（3×3），两两比一下不值钱。
         let hit = RenderConstants.ID_NONE;
-        for (const hitID in hits) {
-            if (Object.prototype.hasOwnProperty.call(hits, hitID) && (hits[hitID] > hits[hit])) {
-                hit = hitID;
+        let best = 0;
+        for (let d = 0; d < n; d++) {
+            if (hits[d] === 0) continue;
+            const id = candidateIDs[d];
+            let count = 0;
+            for (let k = 0; k < n; k++) {
+                if (hits[k] !== 0 && candidateIDs[k] === id) count += hits[k];
+            }
+            if (count > best || (count === best && id < hit)) {
+                hit = id;
+                best = count;
             }
         }
-
-        return Number(hit);
+        return hit;
     }
 
     /**
@@ -3479,6 +3770,148 @@ class RenderWebGL extends EventEmitter {
         };
     }
 
+    // ------------------------------------------------------------------
+    // 空间网格（见 SpatialGrid）
+    // ------------------------------------------------------------------
+
+    /**
+     * 取网格并让它对上现在的样子（每帧第一次对账、落格脏表）。第一次调用时建。
+     * `RenderWebGL.SPATIAL_ENABLED` 关掉时返回 null，所有问句走原来的线性路径。
+     * @returns {?SpatialGrid} 网格。
+     * @private
+     */
+    _spatialSync () {
+        if (!RenderWebGL.SPATIAL_ENABLED || !this._drawList) {
+            if (this._spatialGrid) this._dropSpatialGrid();
+            return null;
+        }
+        let grid = this._spatialGrid;
+        if (!grid) {
+            grid = this._spatialGrid = new SpatialGrid(this);
+            grid.rebuild();
+        }
+        grid.sync();
+        // 落格途中脏表爆了、整个扔掉了（见 SpatialGrid.markDirty）：这一次走线性路径
+        return this._spatialGrid === grid ? grid : null;
+    }
+
+    /**
+     * 扔掉网格（脏表攒太长、或者开关被关掉）。下次有人问再建。
+     * @private
+     */
+    _dropSpatialGrid () {
+        const grid = this._spatialGrid;
+        if (!grid) return;
+        this._spatialGrid = null;
+        grid.dispose();
+    }
+
+    /**
+     * 一个 drawable 有了 / 没了 / 进出离屏组：告诉网格。网格没建时什么都不做。
+     * @param {?Drawable} drawable drawable。
+     * @private
+     */
+    _spatialNote (drawable) {
+        const grid = this._spatialGrid;
+        if (grid && drawable && !drawable._sgQueued) grid.markDirty(drawable);
+    }
+
+    /**
+     * 网格能不能断定这个 drawable 不在最近一次 `mark` 的范围里。只在网格记的还作数时答 true：
+     * 它在格子里、没被这次打上戳、从落格到现在代次没变、投影凸包还是同一个数组、方法都是原装的。
+     * @param {Drawable} drawable drawable。
+     * @param {number} stamp `mark` 的戳。
+     * @returns {boolean} 一定不挨着。
+     * @private
+     */
+    _spatialFar (drawable, stamp) {
+        const e = drawable._sgEntry;
+        return e !== null && e.mode === SpatialGrid.MODE_GRID && e.stamp !== stamp &&
+            e.gen === drawable._cgen && e.hull === drawable._transformedHullPoints && SpatialGrid.isStock(drawable);
+    }
+
+    /**
+     * 主绘制表里、放宽包围盒和 [l, r] × [b, t] 相交的 drawable，**按 `_drawList` 的次序**，加上「总是检查」
+     * 的那几个。结果是 `_drawList` 里满足「可能挨着」的那些的子序列（真子集只会少掉一定不挨着的）。
+     *
+     * 给 `pick`、以及「碰到颜色」的候选用（render-query 那边：把 `this._visibleDrawList` 换成
+     * `this._spatialDrawListNear(...)` 再交给 `_candidatesTouching`，结果逐项不变）。
+     * @param {number} l 左。
+     * @param {number} r 右。
+     * @param {number} b 下。
+     * @param {number} t 上。
+     * @param {boolean} visibleOnly 只要可见的（`_visibleDrawList` 的子序列）。
+     * @returns {?Array<int>} 新数组；网格没开、对不上账、或者附近的太多（不划算）时是 null，调用方走原来的路。
+     */
+    _spatialDrawListNear (l, r, b, t, visibleOnly) {
+        const list = this._drawList;
+        if (list.length < RenderWebGL.SPATIAL_MIN_CANDIDATES) return null;
+        const grid = this._spatialSync();
+        if (grid === null) return null;
+        // 账对不上（有 drawable 绕过了 createDrawable / destroyDrawable 进出主绘制表）：不赌，并且重建
+        if (grid.onCount !== list.length) {
+            this._dropSpatialGrid();
+            return null;
+        }
+        const near = this._sgNear || (this._sgNear = []);
+        near.length = 0;
+        // 附近的超过一半就不如直接线性扫
+        if (grid.mark(l, r, b, t, near, list.length >> 1) === -1) {
+            near.length = 0;
+            return null;
+        }
+        const always = grid.always;
+        const idx = this._sgIdx || (this._sgIdx = []);
+        idx.length = 0;
+        const all = this._allDrawables;
+        const push = e => {
+            const d = e.d;
+            if (all[e.id] !== d || d._offstageKey !== null) return true;
+            if (visibleOnly && !d._visible) return true;
+            const at = this.getDrawableOrder(e.id);
+            if (at < 0 || list[at] !== e.id) return false;
+            idx.push(at);
+            return true;
+        };
+        let ok = true;
+        for (let i = 0; ok && i < near.length; i++) ok = push(near[i]);
+        for (let i = 0; ok && i < always.length; i++) ok = push(always[i]);
+        near.length = 0;
+        if (!ok) {
+            idx.length = 0;
+            return null;
+        }
+        idx.sort((x, y) => x - y);
+        const out = new Array(idx.length);
+        let n = 0;
+        for (let i = 0; i < idx.length; i++) {
+            // 同一个下标不会出现两次（一个 drawable 一个条目），保险起见还是去一下重
+            if (i > 0 && idx[i] === idx[i - 1]) continue;
+            out[n++] = list[idx[i]];
+        }
+        out.length = n;
+        idx.length = 0;
+        return out;
+    }
+
+    /**
+     * 「碰到颜色」的候选：和 `_visibleDrawList` 交给 `_candidatesTouching` 之后的结果逐项一样，只是不用把
+     * 整张表过一遍。给 render-query 的 `_isTouchingColorScan` 用。
+     * @param {int} drawableID 提问方。
+     * @returns {Array<int>} 可见 drawable 的 id，按绘制次序。
+     */
+    _touchingColorCandidateIDs (drawableID) {
+        const self = this._allDrawables[drawableID];
+        if (self && self.skin && self.skin.getTexture([100, 100])) {
+            const bounds = this._touchingBounds(drawableID);
+            if (bounds !== null) {
+                const near = this._spatialDrawListNear(bounds.left, bounds.right, bounds.bottom, bounds.top, true);
+                if (near !== null) return near;
+            }
+        }
+        return this._visibleDrawList;
+    }
+
     /**
      * Get the candidate bounding box for a touching query.
      * @param {int} drawableID ID for drawable of query.
@@ -3542,6 +3975,14 @@ class RenderWebGL extends EventEmitter {
         if (bounds === null) {
             return result;
         }
+        // 候选多时先问空间网格「哪些在这块地方附近」，打上戳；下面循环里没戳的直接否决。
+        // 这一步在 _touchingBounds 之后：量自己的包围盒可能让皮肤换 mip、把别的 drawable 记脏。
+        // 默认不走（SPATIAL_TOUCHING）：实测层 4 的缓存否决已经够便宜，再加查格子反而慢 15–20%。
+        let stamp = 0;
+        if (RenderWebGL.SPATIAL_TOUCHING && candidateIDs.length >= RenderWebGL.SPATIAL_MIN_CANDIDATES) {
+            const grid = this._spatialSync();
+            if (grid !== null) stamp = grid.mark(bounds.left, bounds.right, bounds.bottom, bounds.top, null);
+        }
         // iterate through the drawables list BACKWARDS - we want the top most item to be the first we check
         for (let index = candidateIDs.length - 1; index >= 0; index--) {
             const id = candidateIDs[index];
@@ -3563,7 +4004,15 @@ class RenderWebGL extends EventEmitter {
             // 所以缓存哪怕失效得不及时，最坏也只是多算一遍，不会多答一个 true。
             const cached = drawable._collisionBoundsGen === drawable._collisionGen &&
                 drawable._collisionBoundsHull === drawable._transformedHullPoints;
-            if (cached && !bounds.intersects(drawable._collisionBounds)) continue;
+            if (cached) {
+                if (!bounds.intersects(drawable._collisionBounds)) continue;
+            } else if (stamp !== 0 && this._spatialFar(drawable, stamp)) {
+                // 空间网格的否决（见 SpatialGrid）：它记着的放宽包围盒 ⊇ 下面会量出来的取整包围盒，
+                // 网格说不挨着就一定不挨着。`_spatialFar` 里每一条都是「网格记的还作数」。和上面那条一样只用来否决。
+                // 只在上面那份缓存不作数时用：缓存作数时原来的路径按缓存的包围盒判（哪怕扩展换了方法、
+                // 缓存其实已经旧了），这里要和它一模一样。
+                continue;
+            }
 
             // Update the CPU position data
             // 过了的候选照样要走这一句：它给 `drawable.isTouching` 重新绑定取样方法，
@@ -3633,17 +4082,31 @@ class RenderWebGL extends EventEmitter {
          * 矢量造型第一次被穿上时还没栅格化（为了打开作品快，SVG 等到有人要画才交给浏览器，见
          * SVGSkin.setSVG），图片要过一两帧才到。这期间换过去就是一张透明的空图：多造型的角色第一次
          * 轮到每张造型时都会闪一下。所以图片到之前先照旧画原来那张，到了（或者等太久）再换。
-         * 原来那张自己也没画出来（作品刚打开）时没有可留的，直接换。
+         * 原来那张自己也还没转好（作品刚打开就开始播动画）时也照样留着：两张谁先到就先显示谁，
+         * 比直接换成新的那张强 —— 直接换的话，动画每帧换一张没转好的，原来那张转好了也用不上，
+         * 角色要一直空到动画正好停在一张转好了的造型上。
          */
         const shown = drawable.skin;
-        if (skin && shown && skin !== shown && skin.picturePending && skin.picturePending() &&
-            !(shown.picturePending && shown.picturePending())) {
+        if (skin && shown && skin !== shown && skin.picturePending && skin.picturePending()) {
             skin.prepare();
             skin.hurryPicture();
             this._skinHolds.set(drawable, {skin, until: performance.now() + SKIN_HOLD_MS});
             return;
         }
         drawable.skin = skin;
+    }
+
+    /**
+     * 这张皮肤马上就要被换上（VM 换造型时报下一两张），图还没转好就提前排队。只对还没转图的矢量造型有用，
+     * 别的皮肤什么都不做。见 SVGSkin#prefetch。
+     * @param {number} skinId 皮肤 id。
+     * @param {number} [rank] 1 = 下一张，2 = 再下一张…；越小越先。
+     */
+    prefetchSkin (skinId, rank = 1) {
+        const skin = this._allSkins[skinId];
+        if (!skin || typeof skin.prefetch !== 'function' || !skin.picturePending()) return;
+        skin.rankPreload(rank);
+        skin.prefetch();
     }
 
     /**
@@ -3970,7 +4433,30 @@ class RenderWebGL extends EventEmitter {
             framebufferWidth: canvasW * skin.renderQuality,
             framebufferHeight: canvasH * skin.renderQuality
         });
-        skin._silhouetteDirty = true;
+        // 画笔层的剪影只需重读这一块：图章画在 viewport 里，出不去（自定义投影也一样被裁在 viewport 里）。
+        // 不是画笔层（扩展拿别的皮肤当画布）、没开高清却有倍数、或者绘制过程中 viewport 被别人改过
+        // （扩展钩住了 _drawThese），就照原来整张标脏。四周各多留一格，吃掉 viewport 的取整。
+        const scaled = this.useHighQualityRender || skin.renderQuality === 1;
+        if (scaled && typeof skin._markDirty === 'function' && this._viewportIs(gl, x, y, width, height)) {
+            skin._markDirty(Math.floor(x) - 1, Math.floor(y) - 1, Math.ceil(x + width) + 1, Math.ceil(y + height) + 1);
+        } else {
+            skin._silhouetteDirty = true;
+        }
+    }
+
+    /**
+     * 现在的 viewport 是不是 gl.viewport(x, y, w, h) 设下的那个（gl.viewport 按整数截断）。
+     * @param {WebGLRenderingContext} gl 上下文。
+     * @param {number} x 左。
+     * @param {number} y 下。
+     * @param {number} w 宽。
+     * @param {number} h 高。
+     * @returns {boolean} 没被改过。
+     * @private
+     */
+    _viewportIs (gl, x, y, w, h) {
+        const v = gl.getParameter(gl.VIEWPORT);
+        return Boolean(v) && v[0] === Math.trunc(x) && v[1] === Math.trunc(y) && v[2] === Math.trunc(w) && v[3] === Math.trunc(h);
     }
 
     /* ******
@@ -5545,6 +6031,47 @@ RenderWebGL.CULL_FAR = 2;
 
 /** How often, in drawn frames, unused silhouettes are looked for; see SVGSkin.sweepSilhouettes. */
 RenderWebGL.SILHOUETTE_SWEEP_FRAMES = 120;
+
+/**
+ * 空间网格（见 SpatialGrid）的总开关。关掉时所有「谁挨着谁」的问句走原来的线性路径，差分测试拿它当对照。
+ * @type {boolean}
+ */
+RenderWebGL.SPATIAL_ENABLED = true;
+
+/**
+ * 候选不到这么多时不问网格：几十个候选线性过一遍比查格子还快。
+ * @type {number}
+ */
+RenderWebGL.SPATIAL_MIN_CANDIDATES = 24;
+
+/**
+ * 「碰到角色」这类按候选表问的（`_candidatesTouching`）要不要也先问网格。默认关：
+ * 子弹类场景实测（同一页面交替）比原来慢 15–20%——层 4 的缓存包围盒否决已经很便宜，
+ * 而每次问之前要把这一帧动过的 drawable 落格、再查格子。差分测试打开它，结果逐项一致。
+ * `pick` 不受它管（快约 3 倍）。
+ * @type {boolean}
+ */
+RenderWebGL.SPATIAL_TOUCHING = false;
+
+RenderWebGL.SpatialGrid = SpatialGrid;
+
+/**
+ * 没有后处理、光照时直接画进默认帧缓冲（见 _canDrawDirect）。关掉就和原来一样每帧先画进 fbo 再拷到屏幕，查问题时对比用。
+ * @type {boolean}
+ */
+RenderWebGL.DIRECT_DRAW_ENABLED = true;
+
+/**
+ * 外面读过 `renderer.fbo` 之后，至少这么多帧照老路径画进 fbo。读它的扩展通常每帧都读，
+ * 留几帧余量是为了隔帧读一次的也拿得到当帧画面。
+ * @type {number}
+ */
+RenderWebGL.FBO_READ_GRACE_FRAMES = 30;
+
+// 判断「方法被扩展换过没有」用的原函数（_canDrawDirect）。换过就退回老路径。
+const OWN_DRAW_THESE = RenderWebGL.prototype._drawThese;
+const OWN_EXEC_POST_PROCESSING = GandiShaderManager.prototype.execPostProcessingRender;
+const OWN_SYNC = GandiShaderManager.prototype.sync;
 
 /**
  * 碰撞检测的参考实现，挂在类上是为了浏览器里的差分探针够得着（页面里没法 require 任意模块）。

@@ -196,7 +196,6 @@ class SceneSkin extends Skin {
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
         twgl.bindFramebufferInfo(gl, null);
-        this._silhouettePixels = new Uint8Array(width * height * 4);
         this._silhouetteImageData = new ImageData(width, height);
         this._silhouetteDirty = true;
     }
@@ -232,9 +231,12 @@ class SceneSkin extends Skin {
         renderer._doExitDrawRegion();
         const previous = gl.getParameter(gl.FRAMEBUFFER_BINDING);
         gl.bindFramebuffer(gl.FRAMEBUFFER, this._framebuffer.framebuffer);
-        gl.readPixels(0, 0, this._pixelSize[0], this._pixelSize[1], gl.RGBA, gl.UNSIGNED_BYTE, this._silhouettePixels);
+        // 直接读进 ImageData 的缓冲（同一块内存套一个 Uint8Array 视图），省掉原来那一整张的二次拷贝。
+        // 画面每帧整张重画，所以没有脏矩形可言：要读就是整张。
+        const data = this._silhouetteImageData.data;
+        gl.readPixels(0, 0, this._pixelSize[0], this._pixelSize[1], gl.RGBA, gl.UNSIGNED_BYTE,
+            new Uint8Array(data.buffer, data.byteOffset, data.length));
         gl.bindFramebuffer(gl.FRAMEBUFFER, previous);
-        this._silhouetteImageData.data.set(this._silhouettePixels);
         this._silhouette.update(this._silhouetteImageData, true);
         this._silhouetteDirty = false;
     }

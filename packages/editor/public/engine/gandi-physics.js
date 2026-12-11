@@ -1,4 +1,4 @@
-globalThis.__GANDI_ENGINE_BUILD__ = '2026-12-01T23:11:42.735Z';
+globalThis.__GANDI_ENGINE_BUILD__ = '2026-12-10T02:20:59.860Z';
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -2966,6 +2966,47 @@ globalThis.__GANDI_ENGINE_BUILD__ = '2026-12-01T23:11:42.735Z';
     gl.canvas?.addEventListener?.("webglcontextlost", () => shadows.delete(gl), { once: true });
     return s2;
   }
+  var FLOAT_CACHE = Symbol.for("gandi.fx.framebufferFloat.v1");
+  function drawFramebufferIsFloat(gl, framebuffer = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)) {
+    if (!framebuffer) return false;
+    let entry = gl[FLOAT_CACHE];
+    if (!entry) {
+      entry = { map: /* @__PURE__ */ new WeakMap() };
+      Object.defineProperty(gl, FLOAT_CACHE, { value: entry });
+      const hook = (name2) => {
+        const original = gl[name2];
+        if (typeof original !== "function") return;
+        gl[name2] = function(...args) {
+          entry.map = /* @__PURE__ */ new WeakMap();
+          return original.apply(this, args);
+        };
+      };
+      for (const name2 of [
+        "framebufferTexture2D",
+        "framebufferRenderbuffer",
+        "framebufferTextureLayer",
+        "deleteFramebuffer",
+        "deleteTexture",
+        "deleteRenderbuffer",
+        "texImage2D",
+        "texStorage2D",
+        "texImage3D",
+        "texStorage3D",
+        "renderbufferStorage",
+        "renderbufferStorageMultisample",
+        "copyTexImage2D"
+      ]) hook(name2);
+      gl.canvas?.addEventListener?.("webglcontextlost", () => {
+        entry.map = /* @__PURE__ */ new WeakMap();
+      });
+    }
+    let value = entry.map.get(framebuffer);
+    if (value === void 0) {
+      value = gl.getFramebufferAttachmentParameter(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE) === gl.FLOAT;
+      entry.map.set(framebuffer, value);
+    }
+    return value;
+  }
   function withGLState(gl, callback, scope) {
     if (scope?.gl === gl && scope.active && typeof scope.restore === "function") {
       try {
@@ -3295,13 +3336,21 @@ globalThis.__GANDI_ENGINE_BUILD__ = '2026-12-01T23:11:42.735Z';
     points: 1e4,
     events: 2048
   };
-  var copy = (v3) => Array.isArray(v3) ? v3.map(copy) : v3 && typeof v3 === "object" ? Object.fromEntries(
-    Object.entries(v3).filter(([k]) => !["__proto__", "prototype", "constructor"].includes(k)).map(([k, v4]) => [k, copy(v4)])
-  ) : v3;
+  var unsafeKey = (k) => k === "__proto__" || k === "prototype" || k === "constructor";
+  var copy = (v3) => {
+    if (Array.isArray(v3)) return v3.map(copy);
+    if (!v3 || typeof v3 !== "object") return v3;
+    const result = {}, keys2 = Object.keys(v3);
+    for (let i = 0; i < keys2.length; i++) {
+      const k = keys2[i];
+      if (!unsafeKey(k)) result[k] = copy(v3[k]);
+    }
+    return result;
+  };
   var merge = (base2, patch) => {
     const result = copy(base2);
     for (const [key2, value] of Object.entries(patch || {})) {
-      if (["__proto__", "prototype", "constructor"].includes(key2)) continue;
+      if (unsafeKey(key2)) continue;
       result[key2] = value && typeof value === "object" && !Array.isArray(value) && result[key2] && typeof result[key2] === "object" && !Array.isArray(result[key2]) ? merge(result[key2], value) : copy(value);
     }
     return result;
@@ -19959,13 +20008,27 @@ globalThis.__GANDI_ENGINE_BUILD__ = '2026-12-01T23:11:42.735Z';
         return () => layouts.delete(callback);
       }
     };
+    let afterOrder = null;
+    const after = bridge.after;
+    bridge.after = (callback, priority = 0) => {
+      afterOrder = null;
+      const off = after(callback, priority);
+      return () => {
+        afterOrder = null;
+        return off();
+      };
+    };
+    const afterList = () => afterOrder || (afterOrder = [...afterDraw].sort((a2, b2) => a2[1] - b2[1]).map(([callback]) => callback));
     renderer.draw = function(...args) {
       for (const callback of beforeDraw) callback();
       bridge.depth++;
       const redraw = this.dirty || this.peDirty || this.layerManager?.needResort;
       try {
         const result = originalDraw.apply(this, args);
-        if (redraw) for (const [callback] of [...afterDraw].sort((a2, b2) => a2[1] - b2[1])) callback();
+        if (redraw && afterDraw.size) {
+          const list = afterList();
+          for (let i = 0; i < list.length; i++) list[i]();
+        }
         return result;
       } finally {
         bridge.depth--;
@@ -19989,18 +20052,27 @@ globalThis.__GANDI_ENGINE_BUILD__ = '2026-12-01T23:11:42.735Z';
     if (bridge.interceptSupported) renderer._drawThese = function(drawables, mode, projection, opts = {}) {
       if (!entries.size) return original.call(this, drawables, mode, projection, opts);
       const start = Math.max(0, opts.startIndex ?? 0), end = Math.min(drawables.length, opts.endIndex ?? drawables.length);
+      let runOpts = null, customOpts = null;
       for (let cursor = start; cursor < end; ) {
         const custom = entries.has(drawables[cursor]), begin = cursor++;
         while (cursor < end && entries.has(drawables[cursor]) === custom) cursor++;
         if (!custom) {
-          original.call(this, drawables, mode, projection, { ...opts, startIndex: begin, endIndex: cursor });
+          if (begin === start && cursor === end) {
+            original.call(this, drawables, mode, projection, opts);
+            break;
+          }
+          runOpts ||= Object.assign({}, opts);
+          runOpts.startIndex = begin;
+          runOpts.endIndex = cursor;
+          original.call(this, drawables, mode, projection, runOpts);
           continue;
         }
         const pass = opts.fxPass || (bridge.depth && mode === "default" && drawables === this._drawList && !opts.extraUniforms && !opts.filter ? "color" : null);
         if (!pass) continue;
         this._doExitDrawRegion?.();
         withGLState(this._gl, (scope) => {
-          const options2 = { ...opts, fxGLState: scope };
+          const options2 = customOpts ||= Object.assign({}, opts);
+          options2.fxGLState = scope;
           for (let i = begin; i < cursor; i++) {
             const id = drawables[i];
             if (opts.filter && !opts.filter(id)) continue;
@@ -20574,11 +20646,7 @@ void main(){
               gl.bindSampler(1, null);
               gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
               if (scissor) gl.enable(gl.SCISSOR_TEST);
-              const lighting = this.renderer.lighting, lit = framebuffer && lighting?.active && gl.getFramebufferAttachmentParameter(
-                gl.DRAW_FRAMEBUFFER,
-                gl.COLOR_ATTACHMENT0,
-                gl.FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE
-              ) === gl.FLOAT ? lighting._spriteUniforms : null;
+              const lighting = this.renderer.lighting, lit = framebuffer && lighting?.active && drawFramebufferIsFloat(gl, framebuffer) ? lighting._spriteUniforms : null;
               gl.uniform1f(u.lit, lit ? 1 : 0);
               const saved = [];
               if (lit) {
@@ -27256,8 +27324,8 @@ void main(){
      * `rebase: false` 是运行时改动（积木、脚本）：只改仿真，不动「初始状态」，位置速度这些
      * 瞬时量也不写进配置 —— 否则存作品时会把跑到一半的速度存进去。
      */
-    updateBody(id, patch, contours, { rebase = true } = {}) {
-      const record = this.requireBody(id), c2 = normalizeBody(merge(record.config, patch));
+    updateBody(id, patch, contours, { rebase = true, resolved = null, from = null } = {}) {
+      const record = this.requireBody(id), c2 = resolved && from === record.config ? resolved : normalizeBody(merge(record.config, patch));
       if (c2.id !== id) throw Error("\u4E0D\u80FD\u4FEE\u6539\u73B0\u6709\u7269\u4F53 ID");
       if (c2.world !== this.id) throw Error("\u8DE8\u4E16\u754C\u79FB\u52A8\u9700\u8981\u7269\u7406\u63A7\u5236\u5668\u5904\u7406");
       const moving = (t) => t === "dynamic" || t === "character", typeFamilyChanged = moving(c2.type) !== moving(record.config.type) || c2.type === "character" !== (record.config.type === "character"), geometryChanged = typeFamilyChanged || ["shapes", "scaleX", "scaleY", "footprint"].some((k) => Object.hasOwn(patch, k)), geometry2 = geometryChanged ? this.prepare(c2, contours || record.contours) : null;
@@ -30519,11 +30587,7 @@ void main(){
             try {
               this.init();
               const made = this.programFor(water), u = made.u;
-              const floating = !!framebuffer && gl.getFramebufferAttachmentParameter(
-                gl.DRAW_FRAMEBUFFER,
-                gl.COLOR_ATTACHMENT0,
-                gl.FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE
-              ) === gl.FLOAT;
+              const floating = !!framebuffer && drawFramebufferIsFloat(gl, framebuffer);
               const lighting = this.renderer.lighting, lit = floating && lighting?.active ? lighting._spriteUniforms : null;
               const unit = (index, texture, name2) => {
                 gl.activeTexture(gl.TEXTURE0 + index);
@@ -39568,7 +39632,7 @@ precision mediump float;in vec2 uv;uniform sampler2D overlay;out vec4 color;void
     sort() {
       const renderer = this.runtime.renderer;
       if (!renderer?._drawList) return;
-      const list = renderer._drawList, items = this.participants;
+      const list = renderer._drawList, items = this.participants, pool = this.pool || (this.pool = []);
       items.length = 0;
       for (const target of this.runtime.targets) {
         if (target.isStage || target.drawableID === void 0 || target.drawableID === null) continue;
@@ -39579,7 +39643,11 @@ precision mediump float;in vec2 uv;uniform sampler2D overlay;out vec4 color;void
         const index = renderer.getDrawableOrder(target.drawableID);
         if (index < 0) continue;
         this.box = drawable.getAABB(this.box);
-        items.push({ id: target.drawableID, key: this.box.bottom + offset2, index });
+        const item = pool[items.length] || (pool[items.length] = { id: 0, key: 0, index: 0 });
+        item.id = target.drawableID;
+        item.key = this.box.bottom + offset2;
+        item.index = index;
+        items.push(item);
       }
       if (items.length < 2) return;
       const slots = this.slots;
@@ -40490,10 +40558,11 @@ precision mediump float;in vec2 uv;uniform sampler2D overlay;out vec4 color;void
       }
       const shapesChanged = Object.hasOwn(patch, "shapes"), revision = shapesChanged ? entry.shapeRevision = (entry.shapeRevision || 0) + 1 : null;
       const signature = shapesChanged ? this.cache.signature(config, entry.target) : null;
+      const base2 = entry.record.config;
       const commit = (contours2) => {
         if (this.objects.get(id) !== entry) throw Error("\u7269\u7406\u5BF9\u8C61\u5DF2\u5220\u9664");
         if (shapesChanged && revision !== entry.shapeRevision) return entry;
-        const current2 = normalizeBody(merge(entry.record.config, patch)), world = this.world(current2.world);
+        const current2 = entry.record.config === base2 ? config : normalizeBody(merge(entry.record.config, patch)), world = this.world(current2.world);
         if (world !== entry.world) {
           const motion = entry.world.motion(id), next = world.createBody(
             {
@@ -40510,7 +40579,7 @@ precision mediump float;in vec2 uv;uniform sampler2D overlay;out vec4 color;void
           this.scripts.moveBody(entry.world, entry.record, world, next);
           entry.world = world;
           entry.record = next;
-        } else entry.record = world.updateBody(id, patch, contours2, { rebase });
+        } else entry.record = world.updateBody(id, patch, contours2, { rebase, resolved: current2, from: entry.record.config });
         this.syncRotationStyle(entry);
         this.syncTargetCamera(entry);
         if (shapesChanged) {

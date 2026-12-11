@@ -28,6 +28,7 @@ import AudioEngine from 'scratch-audio';
  */
 import svgRenderer from 'scratch-svg-renderer';
 import {attachKeyboardInput, attachStageInput} from '@/stage/stageInput';
+import {isPlayerOnly, isStageFullscreen} from '@/stage/fullscreen';
 import {attachOverlays} from '@/stage/stageOverlays';
 import {getSettings} from '@/settings';
 import {clientBridge} from '@/client/mode';
@@ -110,6 +111,27 @@ const BUFFER_SETTLE_MS = 150;
 const STAGE_BUFFER_MAX_PX = 8192;
 
 /**
+ * 玩的时候（全屏、嵌入的播放器）舞台缓冲的像素预算，见渲染器的 setPixelBudget。
+ *
+ * 编辑态不设，和原来一样按 devicePixelRatio 画。全屏 / 播放器的舞台铺满整个屏幕，手机 DPR 3、
+ * 4K 屏全屏时缓冲上千万像素，填充率先到顶；倍数封顶 2（DPR 2 以上肉眼几乎分不出），总数封顶 4K 那么多。
+ * 定得保守：普通显示器（DPR 1～2、2K 以下）全屏一个像素都不少。
+ */
+const PLAY_PIXEL_BUDGET = {maxRatio: 2, maxPixels: 3840 * 2160};
+
+/**
+ * 点绿旗时最多等造型转图这么久（见 Engine.flagSkins）。一般作品开头要用的几张一两帧就好；
+ * 几百张矢量造型的大作品等不完，到点照样开始，剩下的由渲染器照常排队转。
+ */
+const FLAG_WAIT_MS = 400;
+
+/** 点绿旗时每个看得见的角色往后先转几张造型：逐帧动画一开始就往下翻。 */
+const FLAG_AHEAD = 3;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+
+/**
  * 给渲染器兜底用的 GIF 解码：整张解成帧。只有没有 ImageDecoder 的浏览器才走到这里；
  * 解码器用到才加载。循环次数换成渲染器的说法（不给 = 一直循环，0 = 只放一遍）。
  */
@@ -148,6 +170,8 @@ class Engine {
     private dragCanvas: HTMLCanvasElement | null = null;
     private detachInput: (() => void) | null = null;
     private started = false;
+    /** 第几次点绿旗 / 停止：等造型转图期间又点了，旧的那一下作废。 */
+    private flagRun = 0;
     /*
      * 编译模式默认开着。
      *
@@ -163,6 +187,8 @@ class Engine {
     /** What the drawing buffer was last asked for; see setStageDisplaySize. */
     private bufferWidth = STAGE_WIDTH;
     private bufferHeight = STAGE_HEIGHT;
+    /** 交给渲染器的像素预算（null = 不限）；见 PLAY_PIXEL_BUDGET。 */
+    private pixelBudget: typeof PLAY_PIXEL_BUDGET | null = null;
     /** The size the stage was last shown at, in CSS pixels; 0 before it has been shown. */
     private displayWidth = 0;
     private displayHeight = 0;
@@ -834,13 +860,25 @@ class Engine {
     private applyBufferSize(bufferWidth: number, bufferHeight: number): void {
         this.bufferTimer = 0;
         this.bufferAppliedAt = performance.now();
+        // 进出全屏时显示尺寸可能不变（播放器一直是同一个尺寸），预算变了也要重算缓冲
+        const budget = isStageFullscreen() || isPlayerOnly() ? PLAY_PIXEL_BUDGET : null;
         if (bufferWidth === this.bufferWidth && bufferHeight === this.bufferHeight) {
+            if (budget !== this.pixelBudget) {
+                this.pixelBudget = budget;
+                this.redraw(() => {
+                    this.renderer?.setPixelBudget?.(budget);
+                    syncCanvasExtensionsToStage(this.vm);
+                });
+            }
             return;
         }
         this.bufferWidth = bufferWidth;
         this.bufferHeight = bufferHeight;
+        this.pixelBudget = budget;
         this.redraw(() => {
-            // resize takes CSS pixels and applies the device ratio itself.
+            // 只记下预算，紧接着的 resize 按它算，省一次重建帧缓冲
+            this.renderer?.setPixelBudget?.(budget, false);
+            // resize takes CSS pixels and applies the device ratio (capped by the budget) itself.
             this.renderer?.resize?.(bufferWidth, bufferHeight);
             // 画笔层的倍数由渲染器自己跟；画布类扩展得我们推一把，见 canvasExtensionHq
             syncCanvasExtensionsToStage(this.vm);
@@ -893,12 +931,59 @@ class Engine {
     greenFlag(options?: {fromEntry?: boolean}): void {
         // 主题的「点击绿旗」音效：这是用户按的那一下，作品自己跑完不算。
         playThemeSound('greenFlag');
-        this.vm.greenFlag(options);
+        const run = ++this.flagRun;
+        const skinIds = this.flagSkins(options?.fromEntry !== false);
+        const load = skinIds.length ? this.renderer?.loadPictures?.(skinIds, {timeoutMs: FLAG_WAIT_MS}) : null;
+        if (!load) {
+            this.vm.greenFlag(options);
+            return;
+        }
+        // 等的这一会儿里又按了绿旗或停止：以后来的那一下为准
+        void load.catch(() => 0).then(() => {
+            if (run === this.flagRun) this.vm.greenFlag(options);
+        });
     }
 
     stopAll(): void {
+        this.flagRun++;
         playThemeSound('stop');
         this.vm.stopAll();
+    }
+
+    /**
+     * 点绿旗时先转好的造型，按先后：看得见的角色现在穿的（含舞台背景）→ 它们往后几张 → 场上所有角色的其余造型。
+     *
+     * 编辑器里矢量造型用到才转成图片（打开快），作品一开始就换上的造型第一帧还是空的，开头闪一下（#563 的
+     * 编辑器那一半）。播放器是开始前全部转好；编辑器只等 FLAG_WAIT_MS，大作品也不会点了没反应。
+     */
+    private flagSkins(fromEntry: boolean): number[] {
+        const runtime = this.vm.runtime;
+        const scenes = runtime.scenes;
+        let targets: Any[] = runtime.targets.filter((t: Any) => t.isOriginal);
+        if (fromEntry && scenes && scenes.entryId !== null && scenes.entryId !== scenes.currentId) {
+            const entry = (scenes.scenes as Any[]).find(s => s.id === scenes.entryId);
+            const entryTargets = entry ? scenes.targetsOfScene(entry) : [];
+            if (entryTargets.length) targets = entryTargets;
+        }
+        const shown = targets.filter(t => t.isStage || t.visible);
+        // 其余的造型也排上：开局的脚本常直接换到别的造型（马里奥只排前两档时开头还闪 6 帧，全排上 2 帧）。
+        // 只在打开作品后的头几秒会等满时限，后台预加载转完之后已经没什么可等的。
+        const now: number[] = [];
+        const soon: number[] = [];
+        const rest: number[] = [];
+        const push = (list: number[], costume: Any) => {
+            if (costume && typeof costume.skinId === 'number') list.push(costume.skinId);
+        };
+        for (const target of shown) {
+            const costumes: Any[] = target.sprite?.costumes ?? [];
+            const at = target.currentCostume ?? 0;
+            push(now, costumes[at]);
+            for (let k = 1; k <= FLAG_AHEAD && k < costumes.length; k++) push(soon, costumes[(at + k) % costumes.length]);
+        }
+        for (const target of targets) {
+            for (const costume of target.sprite?.costumes ?? []) push(rest, costume);
+        }
+        return now.concat(soon, rest);
     }
 
     /**
@@ -1218,7 +1303,20 @@ class Engine {
         }
         this.adoptProjectStageSize();
         this.noticeAutoRenamed();
+        this.noticeRepairs();
         this.start();
+    }
+
+    /**
+     * 作品里有修得好的坏数据（变量值存成了空、注释超长、坐标不是数…），VM 读的时候已经修了
+     * （packages/vm/src/serialization/repair-project.js）。说一声：用户该知道作品动过，存一次就好了。
+     */
+    private noticeRepairs(): void {
+        const repairs = this.vm.takeProjectRepairs?.() ?? [];
+        if (repairs.length > 0) {
+            console.warn('[gandi3] 打开作品时自动修复了这些地方', repairs);
+            toast.warn(i18nT('作品里有 {n} 处数据损坏，已自动修复，保存一次即可', {n: repairs.length}), {life: 8000});
+        }
     }
 
     /**
@@ -1397,6 +1495,7 @@ class Engine {
         this.vm.asyncLoadingProjectAssetsSupported = getSettings().asyncAssets;
         await this.vm.loadProject(buffer);
         this.noticeAutoRenamed();
+        this.noticeRepairs();
         this.start();
     }
 

@@ -37,4 +37,30 @@ const removeAt = function (array, index) {
     }
 };
 
-module.exports = {indexOfFromEnds, removeAt};
+/**
+ * 在第 index 项前面插入 value，效果和 array.splice(index, 0, value) 一样。
+ * 插在末尾就是 push；插的位置靠前时 unshift 一格再把前面那几项往前挪 —— 只写 index 个槽，
+ * splice 要把后面全部往后挪（存对象的老生代数组每挪一格还要过写屏障）。新克隆体插到本体前面、
+ * 「移到最前面」走的都是这里。
+ * @param {Array} array 要改的数组（原地改）。
+ * @param {number} index 插入位置；和 splice 一样取整（小数截掉、NaN 当 0、负数从末尾数、超出夹到两端）。
+ *     「前移 1.5 层」这种积木参数会让它是小数。
+ * @param {*} value 要插入的元素。
+ */
+const insertAt = function (array, index, value) {
+    const length = array.length;
+    index = Math.trunc(index);
+    if (index !== index) index = 0;
+    if (index < 0) index = Math.max(length + index, 0);
+    if (index >= length) {
+        array.push(value);
+    } else if (index < (length >> 1)) {
+        array.unshift(value);
+        for (let i = 0; i < index; i++) array[i] = array[i + 1];
+        array[index] = value;
+    } else {
+        array.splice(index, 0, value);
+    }
+};
+
+module.exports = {indexOfFromEnds, removeAt, insertAt};

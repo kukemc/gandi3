@@ -52,6 +52,109 @@ const loadEditorSvg = svgData => {
     return svgTag;
 };
 
+/** viewBox 的四个数：SVG 的数字写法，逗号和空白都能隔开。 */
+const VIEWBOX_NUMBER = '[-+]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[eE][-+]?\\d+)?';
+// 只认 XML 的空白：别的空白字符（不换行空格这类）浏览器的 viewBox 解析不认，交给真解析去判
+const VIEWBOX_SEP = '(?:[ \\t\\r\\n]*,[ \\t\\r\\n]*|[ \\t\\r\\n]+)';
+const VIEWBOX = new RegExp(`^[ \\t\\r\\n]*(${VIEWBOX_NUMBER})${VIEWBOX_SEP}(${VIEWBOX_NUMBER})${VIEWBOX_SEP}` +
+    `(${VIEWBOX_NUMBER})${VIEWBOX_SEP}(${VIEWBOX_NUMBER})[ \\t\\r\\n]*$`);
+/** 根元素上的一个属性：名字 = '值' 或 "值"。 */
+const ROOT_ATTRIBUTE = /\s+([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/y;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * 不解析整份文档，只从根元素的属性里读出 viewBox（尺寸和旋转中心只要它）。
+ *
+ * 打开作品时每张矢量造型都要先有尺寸（VM 建完皮肤马上读 size、算旋转中心），以前为此当场把整份 SVG
+ * 交给 DOMParser 再做一遍 transformStrokeWidths：五百多张造型的作品里这一步占了打开时间的一半以上，
+ * 而那时一张图都还不用画。规整不会改有 viewBox 的根元素的 viewBox（transformStrokeWidths 只动图形，
+ * transformImages 只动 <image>，缺 width / height 时从 viewBox 补），所以读属性得到的和解析之后
+ * `svgTag.viewBox.baseVal` 是同一组数。
+ *
+ * 只认最规矩的写法，别的一律返回 null、照旧当场解析：根元素前面只能有 XML 声明、处理指令和注释（有
+ * DOCTYPE 就可能有实体）；根元素就是不带前缀的 <svg>；xmlns 没写或者就是 SVG 的；viewBox 是四个
+ * 普通数字、宽高不为负、值里没有实体引用。
+ * @param {string} svgData - SVG 源文本。
+ * @returns {?{x: number, y: number, width: number, height: number}} viewBox，读不准时 null。
+ */
+const peekViewBox = svgData => {
+    if (typeof svgData !== 'string') return null;
+    let at = 0;
+    const length = svgData.length;
+    if (svgData.charCodeAt(0) === 0xFEFF) at = 1;
+    for (;;) {
+        while (at < length && /\s/.test(svgData[at])) at++;
+        if (svgData.startsWith('<?', at)) {
+            const end = svgData.indexOf('?>', at + 2);
+            if (end < 0) return null;
+            at = end + 2;
+        } else if (svgData.startsWith('<!--', at)) {
+            const end = svgData.indexOf('-->', at + 4);
+            if (end < 0) return null;
+            at = end + 3;
+        } else {
+            break;
+        }
+    }
+    if (!svgData.startsWith('<svg', at) || !/[\s/>]/.test(svgData[at + 4] || '')) return null;
+    at += 4;
+    let viewBox = null;
+    ROOT_ATTRIBUTE.lastIndex = at;
+    let match;
+    while ((match = ROOT_ATTRIBUTE.exec(svgData)) !== null) {
+        const name = match[1];
+        const value = typeof match[2] === 'string' ? match[2] : match[3];
+        if (name === 'viewBox') {
+            if (viewBox !== null) return null;
+            viewBox = value;
+        } else if (name === 'xmlns' && value !== SVG_NS) {
+            return null;
+        }
+        at = ROOT_ATTRIBUTE.lastIndex;
+    }
+    // 属性读完必须正好到根元素的结尾，否则就是没读懂的写法
+    const rest = svgData.slice(at, at + 3);
+    if (!/^\s*\/?>/.test(rest)) return null;
+    if (viewBox === null || viewBox.indexOf('&') >= 0) return null;
+    if (!VIEWBOX.test(viewBox)) return null;
+    /*
+     * 数值交给浏览器自己的 viewBox 解析：它按单精度逐位累加，和「先读成双精度再 fround」在最后一位上会不一样
+     * （catparty 里 97.61269 就差一位），而尺寸、旋转中心要和整份解析之后读到的逐位相同。往一个空的 <svg>
+     * 元素上设属性只解析这一个属性，不建文档。
+     */
+    const element = viewBoxElement();
+    if (element === null) return null;
+    element.setAttribute('viewBox', viewBox);
+    const {x, y, width, height} = element.viewBox.baseVal;
+    if (!(width >= 0) || !(height >= 0) || !isFinite(x) || !isFinite(y) || !isFinite(width) || !isFinite(height)) {
+        return null;
+    }
+    return {x, y, width, height};
+};
+
+/** peekViewBox 借来解析属性值的 <svg> 元素；没有 DOM（单测）时 null。 */
+let viewBoxProbe;
+const viewBoxElement = () => {
+    if (typeof viewBoxProbe === 'undefined') {
+        viewBoxProbe = null;
+        if (typeof document !== 'undefined' && typeof document.createElementNS === 'function') {
+            const element = document.createElementNS(SVG_NS, 'svg');
+            if (element && element.viewBox && element.viewBox.baseVal !== undefined) viewBoxProbe = element;
+        }
+    }
+    return viewBoxProbe;
+};
+
+/**
+ * 把 SVG 源文本解析成渲染用的元素：造型编辑器写的走 loadEditorSvg，其余走 scratch-svg-renderer 的规整。
+ * @param {string} svgData - SVG 源文本。
+ * @returns {{svgTag: SVGSVGElement, editor: boolean}} 元素，以及是不是造型编辑器写的（只有它可能是合成造型）。
+ */
+const parseSkinSvg = svgData => {
+    const editorTag = loadEditorSvg(svgData);
+    return {svgTag: editorTag || loadSvgString(svgData), editor: editorTag !== null};
+};
+
 /**
  * All scaled renderings of the SVG are stored in an array. The 1.0 scale of
  * the SVG is stored at the 8th index. The smallest possible 1 / 256 scale
@@ -93,6 +196,18 @@ const INDEX_OFFSET = 8;
  */
 const RASTER_PER_FRAME = 2;
 
+/*
+ * 上面那个 2 是保底，不是上限：一帧里交给浏览器的同步开销（解析、序列化、建 blob）照现在的机器量是一张 2 ms 上下，
+ * 剩下的转图在浏览器那边异步做，同时在路上的越多到得越快（同一批 60 张：逐张 17.7 ms / 张，同时 8 张 6 ms / 张，
+ * 都没有长任务）。只放 2 张时，作品刚开始、好几个角色同时播逐帧动画，每帧冒出来的新造型远多于 2 张，排不过来的
+ * 就画成空的（一闪一闪）。所以这一帧还有余量就接着放，花满 RASTER_BUDGET_MS 或者放满 RASTER_MAX_PER_FRAME 为止；
+ * 一张就很贵的（上面那种字库）照样只放保底的 2 张，长帧不会比原来更长。
+ */
+/** 一帧里交给浏览器的同步耗时，超过保底的部分最多花这么多（毫秒）。 */
+const RASTER_BUDGET_MS = 4;
+/** 一帧最多交几张。 */
+const RASTER_MAX_PER_FRAME = 8;
+
 /** Skins waiting their turn; see RASTER_PER_FRAME. */
 const rasterQueue = [];
 let rasterPumping = false;
@@ -109,11 +224,39 @@ let rasterPumping = false;
  */
 let rasterDrawnAhead = 0;
 
+/*
+ * 紧跟在「正在画」后面的一档：马上就要换上的造型（角色刚换到第 N 张，第 N+1、N+2… 张，见 SVGSkin#prefetch）。
+ * 逐帧动画下一帧几乎总是下一张造型；等它真被换上再排队，它就得在空图或旧图上停一两帧。提前几帧排进来，换上时
+ * 图已经到了。排在「正在画」后面：真在舞台上缺图的永远先走。
+ * 队列的样子：[正在画的 rasterDrawnAhead 张][马上要换上的 rasterSoonAhead 张][其余]
+ */
+let rasterSoonAhead = 0;
+
+/** 从队头拿走一张：先从「正在画」那一档扣，再从「马上要换上」那一档扣。 */
+const shiftRaster = () => {
+    if (rasterDrawnAhead > 0) rasterDrawnAhead--;
+    else if (rasterSoonAhead > 0) rasterSoonAhead--;
+    const skin = rasterQueue.shift();
+    skin._imageSoonQueued = false;
+    return skin;
+};
+
+/** 从队列中间拿走一张（销毁、升档），两档的计数跟着改。 */
+const removeFromRaster = skin => {
+    const at = rasterQueue.indexOf(skin);
+    if (at < 0) return;
+    rasterQueue.splice(at, 1);
+    if (at < rasterDrawnAhead) rasterDrawnAhead--;
+    else if (at < rasterDrawnAhead + rasterSoonAhead) rasterSoonAhead--;
+    skin._imageSoonQueued = false;
+};
+
 /** Let the next few through, then come back next frame. */
 const pumpRaster = () => {
-    for (let i = 0; i < RASTER_PER_FRAME && rasterQueue.length > 0; i++) {
-        if (rasterDrawnAhead > 0) rasterDrawnAhead--;
-        rasterQueue.shift()._startImage();
+    const start = performance.now();
+    for (let i = 0; i < RASTER_MAX_PER_FRAME && rasterQueue.length > 0; i++) {
+        if (i >= RASTER_PER_FRAME && performance.now() - start >= RASTER_BUDGET_MS) break;
+        shiftRaster()._startImage();
     }
     if (rasterQueue.length > 0) {
         requestAnimationFrame(pumpRaster);
@@ -127,65 +270,91 @@ const pumpRaster = () => {
  *
  * 打开作品时不全部转图（见 setSVG 里那段：两千个造型要多四十秒），但那样每张造型第一次被换上时都要等
  * 一两帧，逐帧动画第一轮就会卡（反馈 #563）。所以作品装完、没人再加造型之后，趁空闲把剩下的慢慢转好：
- * - 只在 requestIdleCallback 给的空闲里开始，一次只有一张在路上，到了（或等了 IDLE_GAP_MS）才开始下一张，
- *   作品跑得满的时候自然就慢下来，不和它抢帧；
+ * - 每帧拿一小段时间（PRELOAD_BUDGET_MS）交几张，同时在路上的不超过 IDLE_PARALLEL 张，到了（或等了
+ *   IDLE_GAP_MS）才补下一张，不和作品抢帧；
  * - 真有角色要画的（rasterQueue 里的）永远先走，那边有活这边就让开；
  * - 只转成图片，不建纹理：纹理还是第一次画的时候按当时的大小做。
  */
-/** 最后一次 setSVG 之后等多久才开始（作品还在装的时候不插队）。 */
-const IDLE_START_MS = 1500;
+/*
+ * 最后一次 setSVG 之后等多久才开始（作品还在装的时候不插队）。原来是 1500：装完的作品要空等一秒半才开始转，
+ * 那段时间点绿旗，逐帧动画的每一张都得现排队（一闪一闪的主要来源）。造型是一批一批进来的，两批之间
+ * 隔不了几十毫秒，150 足够认出「装完了」。
+ */
+const IDLE_START_MS = 150;
 /** 一张没在这么久里到，就不等它了，开始下一张。 */
 const IDLE_GAP_MS = 200;
-/** 本次空闲剩得比这少就留到下次。 */
-const IDLE_MIN_REMAINING_MS = 8;
+/*
+ * 同时在路上几张。原来一次一张、到了才开始下一张，五百张造型的作品要转十来秒；转图大部分在浏览器那边异步做，
+ * 同时 4–8 张时一张平均 6–8 ms，主线程上没有长任务（见 RASTER_BUDGET_MS 那段的量法）。
+ */
+const IDLE_PARALLEL = 6;
+/*
+ * 每帧最多花在交图上的同步时间（毫秒；一张约 2 ms，至少交一张）。原来只在 requestIdleCallback 的空闲里交：
+ * 作品一跑起来浏览器几乎不给空闲，catparty 点绿旗后 5 秒还剩一半没转（实测 514 → 255），逐帧动画和新克隆体
+ * 第一次露面全是空的。每帧固定拿一小段，跑着的时候也一直往前走，几秒内转完（同样量法 514 → 0）。
+ */
+const PRELOAD_BUDGET_MS = 3;
 
 const idleQueue = [];
 let idleStartTimer = null;
 let idleScheduled = false;
-let idleInFlight = null;
-let idleGapTimer = null;
-
-const requestIdle = typeof requestIdleCallback === 'function' ?
-    fn => requestIdleCallback(fn) :
-    // Safari 没有 requestIdleCallback：退成隔一会儿给一小段
-    fn => setTimeout(() => fn({timeRemaining: () => 16}), 50);
+/** 在路上的（交给浏览器、还没到）：皮肤 → 等不及时放弃它的计时器。 */
+const idleInFlight = new Map();
 
 const scheduleIdle = () => {
-    if (idleScheduled || idleInFlight || idleStartTimer !== null || idleQueue.length === 0) return;
+    if (idleScheduled || idleInFlight.size >= IDLE_PARALLEL || idleStartTimer !== null || idleQueue.length === 0) return;
     idleScheduled = true;
-    requestIdle(pumpIdle);
+    requestAnimationFrame(pumpIdle);
 };
 
 const idleDone = skin => {
-    if (idleInFlight !== skin) return;
-    idleInFlight = null;
-    if (idleGapTimer !== null) {
-        clearTimeout(idleGapTimer);
-        idleGapTimer = null;
-    }
+    const timer = idleInFlight.get(skin);
+    if (typeof timer === 'undefined') return;
+    clearTimeout(timer);
+    idleInFlight.delete(skin);
     scheduleIdle();
 };
 
-const pumpIdle = deadline => {
+/*
+ * 下一张先转谁：舞台上看得见的角色身上那张（正在穿着、图还没到）最先，再是它们接下来要换的几张
+ * （按 _preloadRank，见 SVGSkin#prefetch），最后是其余的，按进来的先后。只在取的时候挑一次：队列只有几百张，
+ * 一次扫描比维护一个随时在变的优先队列省事，而且每张只被挑走一次。
+ */
+const takeIdle = () => {
+    let best = -1;
+    let bestRank = Infinity;
+    for (let i = 0; i < idleQueue.length; i++) {
+        const rank = idleQueue[i]._preloadRank;
+        if (rank < bestRank) {
+            bestRank = rank;
+            best = i;
+            if (rank === 0) break;
+        }
+    }
+    if (best < 0) best = 0;
+    const skin = idleQueue[best];
+    idleQueue.splice(best, 1);
+    skin._idleQueued = false;
+    return skin;
+};
+
+const pumpIdle = () => {
     idleScheduled = false;
-    // 有角色在等着画的先走
-    if (rasterQueue.length > 0 || deadline.timeRemaining() < IDLE_MIN_REMAINING_MS) {
-        setTimeout(scheduleIdle, IDLE_GAP_MS);
-        return;
+    // 有角色在等着画的先走（它们在 pumpRaster 里，这一帧让给它们），下一帧再来
+    if (rasterQueue.length === 0) {
+        const start = performance.now();
+        let started = 0;
+        while (idleQueue.length > 0 && idleInFlight.size < IDLE_PARALLEL &&
+            (started === 0 || performance.now() - start < PRELOAD_BUDGET_MS)) {
+            const skin = takeIdle();
+            // 已经被穿上排进了正式队列、已经转过、或者销毁了的，跳过
+            if (!skin._pending || skin._imageRequested || skin._imageQueued) continue;
+            idleInFlight.set(skin, setTimeout(() => idleDone(skin), IDLE_GAP_MS));
+            skin._startImage();
+            started++;
+        }
     }
-    while (idleQueue.length > 0) {
-        const skin = idleQueue.shift();
-        skin._idleQueued = false;
-        // 已经被穿上排进了正式队列、已经转过、或者销毁了的，跳过
-        if (!skin._pending || skin._imageRequested || skin._imageQueued) continue;
-        idleInFlight = skin;
-        idleGapTimer = setTimeout(() => {
-            idleGapTimer = null;
-            idleDone(skin);
-        }, IDLE_GAP_MS);
-        skin._startImage();
-        return;
-    }
+    scheduleIdle();
 };
 
 /** 有新的造型进来：排到预加载队尾，并把开始时间往后推。 */
@@ -377,6 +546,15 @@ class SVGSkin extends Skin {
         /** Moved up the queue because a draw asked for it; see rasterDrawnAhead. */
         this._imageDrawnQueued = false;
 
+        /** 排在「马上要换上」那一档；见 rasterSoonAhead。 */
+        this._imageSoonQueued = false;
+
+        /**
+         * 后台预加载里的先后：0 = 舞台上看得见的角色正穿着，1、2… = 它接下来第几张，Infinity = 没人提过。
+         * 见 takeIdle、SVGSkin#prefetch。
+         */
+        this._preloadRank = Infinity;
+
         /**
          * Whether anything has ever wanted to draw this skin.
          *
@@ -484,11 +662,7 @@ class SVGSkin extends Skin {
         idleDone(this);
         this._flushPictureWaiters();
         if (this._imageQueued) {
-            const at = rasterQueue.indexOf(this);
-            if (at >= 0) {
-                rasterQueue.splice(at, 1);
-                if (at < rasterDrawnAhead) rasterDrawnAhead--;
-            }
+            removeFromRaster(this);
             this._imageQueued = false;
         }
         this._dropSliceLoad();
@@ -1550,18 +1724,22 @@ class SVGSkin extends Skin {
      * @fires Skin.event:WasAltered
      */
     setSVG (svgData, rotationCenter) {
-        const editorTag = loadEditorSvg(svgData);
-        const svgTag = editorTag || loadSvgString(svgData);
+        /*
+         * 解析留到第一次要转图（或者有人读 _svgTag）的时候：尺寸和旋转中心只要 viewBox，从根元素的属性
+         * 就读得出来，见 peekViewBox。读不准的写法照旧当场解析（解析出错也照旧当场抛给 VM，换灰问号）。
+         */
+        const box = SVGSkin.DEFER_PARSE ? peekViewBox(svgData) : null;
+        const parsed = box === null ? parseSkinSvg(svgData) : null;
 
-        // ccw: support box2d extension
-        this._svgTag = svgTag;
+        // ccw: support box2d extension（延后解析时由取值器现解析，见 get _svgTag）
+        this._svgTag = parsed ? parsed.svgTag : null;
 
         this._svgImageLoaded = false;
         this._releaseImageSource();
         // 还在装载的切片是上一张图的。
         this._dropSliceLoad();
 
-        const {x, y, width, height} = svgTag.viewBox.baseVal;
+        const {x, y, width, height} = box || parsed.svgTag.viewBox.baseVal;
         // The size is known from the viewBox without drawing anything, and the
         // VM reads the skin's `size` directly after calling `setSVG`.
         this._size[0] = width;
@@ -1587,7 +1765,10 @@ class SVGSkin extends Skin {
          * for; see getTexture.
          */
         // editor：造型编辑器写的，只有它才可能是合成造型（见 _startImage）。
-        this._pending = {svgTag, x, y, width, height, editor: editorTag !== null};
+        // 延后解析时 svgTag 是 null、svgData 是源文本，_parsePending 解析之后反过来。
+        this._pending = parsed ?
+            {svgTag: parsed.svgTag, svgData: null, x, y, width, height, editor: parsed.editor} :
+            {svgTag: null, svgData, x, y, width, height, editor: false};
         this._imageRequested = false;
         this._imageQueued = false;
 
@@ -1624,13 +1805,10 @@ class SVGSkin extends Skin {
     _ensureImage (drawn) {
         if (this._imageQueued && drawn && !this._imageDrawnQueued) {
             // Waiting already, but now a frame wants it: up the queue; see rasterDrawnAhead.
+            removeFromRaster(this);
             this._imageDrawnQueued = true;
-            const at = rasterQueue.indexOf(this);
-            if (at >= rasterDrawnAhead) {
-                rasterQueue.splice(at, 1);
-                rasterQueue.splice(rasterDrawnAhead, 0, this);
-                rasterDrawnAhead++;
-            }
+            rasterQueue.splice(rasterDrawnAhead, 0, this);
+            rasterDrawnAhead++;
             return;
         }
         if (this._imageRequested || this._imageQueued || !this._pending) {
@@ -1652,10 +1830,40 @@ class SVGSkin extends Skin {
         } else {
             rasterQueue.push(this);
         }
+        this._pumpSoon();
+    }
+
+    /** @private 栅格化队列没在转就让它转起来。 */
+    _pumpSoon () {
         if (!rasterPumping) {
             rasterPumping = true;
             requestAnimationFrame(pumpRaster);
         }
+    }
+
+    /**
+     * 马上就要换上它了（角色正在播的动画的下一张）：排进「马上要换上」那一档，在真正缺图的后面、别的前面。
+     * 已经在路上、已经到了、已经排在更前面的，不动。见 rasterSoonAhead。
+     */
+    prefetch () {
+        if (!this._pending || this._imageRequested || typeof requestAnimationFrame !== 'function') return;
+        if (this._imageQueued) {
+            if (this._imageDrawnQueued || this._imageSoonQueued) return;
+            removeFromRaster(this);
+        }
+        this._imageQueued = true;
+        this._imageSoonQueued = true;
+        rasterQueue.splice(rasterDrawnAhead + rasterSoonAhead, 0, this);
+        rasterSoonAhead++;
+        this._pumpSoon();
+    }
+
+    /**
+     * 后台预加载里提前它（数越小越先）。只往前提，不往后放。见 takeIdle。
+     * @param {number} rank 0 = 舞台上正穿着，1、2… = 接下来第几张。
+     */
+    rankPreload (rank) {
+        if (rank < this._preloadRank) this._preloadRank = rank;
     }
 
     /**
@@ -1665,11 +1873,22 @@ class SVGSkin extends Skin {
     _startImage () {
         this._imageQueued = false;
         this._imageDrawnQueued = false;
+        this._imageSoonQueued = false;
         if (this._imageRequested || !this._pending) {
             return;
         }
         this._imageRequested = true;
-        const {svgTag, width, height, editor} = this._pending;
+        const svgTag = this._parsePending();
+        if (svgTag === null) {
+            // 延后解析才走得到这里：源文本解析不了。当场解析时这是 VM 那边的灰问号，这时 VM 早装完了，只能画成空的
+            idleDone(this);
+            this._pending = null;
+            this._flushPictureWaiters();
+            super.setEmptyImageData();
+            this.emit(Skin.Events.WasAltered);
+            return;
+        }
+        const {width, height, editor} = this._pending;
         const svgText = serializeSvgToString(svgTag, true /* shouldInjectFonts */);
 
         const arrived = pictures => {
@@ -1741,6 +1960,46 @@ class SVGSkin extends Skin {
         } else {
             this._svgImage.src = `data:image/svg+xml;utf8,${encodeURIComponent(svgText)}`;
         }
+    }
+
+    /**
+     * 延后的那次解析：setSVG 只读了 viewBox，这里才把源文本解析、规整成元素（只做一次）。
+     * @returns {?SVGSVGElement} 元素；源文本解析不了时 null。
+     * @private
+     */
+    _parsePending () {
+        const pending = this._pending;
+        if (!pending) return null;
+        if (pending.svgTag === null && typeof pending.svgData === 'string') {
+            let parsed = null;
+            try {
+                parsed = parseSkinSvg(pending.svgData);
+            } catch (error) {
+                parsed = null;
+            }
+            pending.svgData = null;
+            if (parsed) {
+                pending.svgTag = parsed.svgTag;
+                pending.editor = parsed.editor;
+                this._svgTagValue = parsed.svgTag;
+            }
+        }
+        return pending.svgTag;
+    }
+
+    /**
+     * 解析好的 SVG 元素（ccw: support box2d —— 社区扩展直接读它）。延后解析时读它就当场解析。
+     * @type {?SVGSVGElement}
+     */
+    get _svgTag () {
+        if (this._svgTagValue === null && this._pending && this._pending.svgTag === null) {
+            this._parsePending();
+        }
+        return this._svgTagValue;
+    }
+
+    set _svgTag (value) {
+        this._svgTagValue = value;
     }
 
     /**
@@ -1872,5 +2131,14 @@ SVGSkin.MAX_TILE_LEVEL = 6;
 /** Tile geometry, for anyone drawing them. */
 SVGSkin.TILE_SIZE = TILE_SIZE;
 SVGSkin.TILE_GUTTER = TILE_GUTTER;
+
+/**
+ * setSVG 只读 viewBox、整份解析留到第一次转图（见 peekViewBox）。关掉就是每张造型在 setSVG 里当场解析。
+ * @type {boolean}
+ */
+SVGSkin.DEFER_PARSE = true;
+
+/** 给单测用：只读根元素属性取 viewBox 的那一步。 */
+SVGSkin.peekViewBox = peekViewBox;
 
 module.exports = SVGSkin;

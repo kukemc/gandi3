@@ -13,6 +13,12 @@ const {indexOfFromEnds} = require('../util/ordered-array');
 const SHARED_SCENE_ID = '*';
 
 /**
+ * 换造型时往后预取几张（见 _prefetchNextCostumes）。一帧换一张、渲染器一帧至少交 2 张给浏览器，3 张让下一张
+ * 总是提前两三帧排上；再多只是把后台预加载做的事挪到前台。
+ */
+const PREFETCH_AHEAD = 3;
+
+/**
  * Copy a flat map of primitives. Graphic effects and edge-activated hat values are both of that
  * shape, and copying them with Clone.simple means a JSON round trip per clone, which is one of the
  * larger costs of creating a few thousand clones. Falls back to the deep copy if a value turns out
@@ -477,6 +483,8 @@ class RenderedTarget extends Target {
     initDrawable (layerGroup) {
         if (this.renderer) {
             this.drawableID = this.renderer.createDrawable(layerGroup);
+            // 已经在表里的（编辑器挂上渲染器时补建）：按 drawable 找角色的缓存要跟上
+            if (this.runtime) this.runtime._targetDrawableChanged(this);
         }
         // If we're a clone, start the hats.
         if (!this.isOriginal) {
@@ -860,6 +868,32 @@ class RenderedTarget extends Target {
     }
 
     /**
+     * 告诉渲染器接下来大概要换哪几张造型，让它们的图提前转好。
+     *
+     * 矢量造型用到才转成图（打开作品快），第一次换上的那一帧图还没到，逐帧动画开头几轮就一闪一闪。逐帧动画
+     * 几乎都是「下一个造型」，倒着播的是上一个，所以换到第 N 张时把 N+1…N+PREFETCH_AHEAD 和 N-1 先排上队；
+     * 已经转好的渲染器那边直接跳过，一次几个属性读取。
+     * @private
+     */
+    _prefetchNextCostumes () {
+        const renderer = this.renderer;
+        if (!renderer || typeof renderer.prefetchSkin !== 'function' || this._sceneView !== null) return;
+        const costumes = this.sprite.costumes;
+        const count = costumes.length;
+        if (count < 2) return;
+        const at = this.currentCostume;
+        const ahead = Math.min(PREFETCH_AHEAD, count - 1);
+        for (let k = 1; k <= ahead; k++) {
+            const skinId = costumes[(at + k) % count].skinId;
+            if (typeof skinId === 'number') renderer.prefetchSkin(skinId, k);
+        }
+        if (count > ahead + 1) {
+            const back = costumes[(at - 1 + count) % count].skinId;
+            if (typeof back === 'number') renderer.prefetchSkin(back, ahead + 1);
+        }
+    }
+
+    /**
      * 造型本身的皮肤，不管场景画面。
      * @returns {number|undefined} 皮肤 id
      * @private
@@ -908,6 +942,7 @@ class RenderedTarget extends Target {
             // 地图角色的本体显示的是地图的第一层，换造型不动它
             if (this.tilemapState === null) {
                 this.renderer.updateDrawableSkinId(this.drawableID, this._costumeSkinId());
+                this._prefetchNextCostumes();
             }
 
             if (this.visible) {
@@ -1346,7 +1381,8 @@ class RenderedTarget extends Target {
         this._collisionMoved();
         if (this.renderer) {
             const {direction, scale} = this._getRenderedDirectionAndScale();
-            this.renderer.updateDrawablePosition(this.drawableID, this._visPosition().slice());
+            // 渲染器当场抄走两个数（Drawable.updatePosition），暂存数组不用再复制一份；每个克隆体建出来都走这里
+            this.renderer.updateDrawablePosition(this.drawableID, this._visPosition());
             this.renderer.updateDrawableDirectionScale(this.drawableID, direction, scale);
             this.renderer.updateDrawableVisible(this.drawableID, this.visible && !(this._animVis && this._animVis.hide));
             if (this.renderer.updateDrawableRotationCenterOffset) {
@@ -1356,6 +1392,7 @@ class RenderedTarget extends Target {
             // 有地图的角色：本体显示地图的第一层，其余各层的 drawable 在这里建好、跟上
             const mapSkin = this.sprite.tilemap ? this.runtime.tilemaps.bodySkinId(this) : null;
             this.renderer.updateDrawableSkinId(this.drawableID, mapSkin === null ? this._costumeSkinId() : mapSkin);
+            if (mapSkin === null) this._prefetchNextCostumes();
 
             for (const effectName in this.effects) {
                 if (!Object.prototype.hasOwnProperty.call(this.effects, effectName)) continue;
@@ -1533,16 +1570,22 @@ class RenderedTarget extends Target {
             }
             if (answer !== FALLBACK) return answer;
         }
+        // 对方全部克隆体的 drawable id 一趟收齐交给渲染器，「谁在附近」由渲染器的空间网格筛
+        // （原来是 filter().map().filter() 三个中间数组）。次序和原来一样，按克隆体表。
         // 休眠场景里的克隆体 drawableID 是 null，渲染器会拿它去查 _allDrawables[null] 然后读 .skin
-        let drawableCandidates = firstClone.sprite.clones.filter(clone => !clone.dragging)
-            .map(clone => clone.drawableID)
-            .filter(id => id !== null);
-        // 对方是地图：它的每个层各有一个 drawable，都要问到
+        const clones = firstClone.sprite.clones;
+        const drawableCandidates = [];
         if (firstClone.sprite.tilemap) {
-            drawableCandidates = [];
-            for (const clone of firstClone.sprite.clones) {
+            // 对方是地图：它的每个层各有一个 drawable，都要问到
+            for (const clone of clones) {
                 if (clone.dragging) continue;
                 for (const id of this.runtime.tilemaps.drawableIdsOf(clone)) drawableCandidates.push(id);
+            }
+        } else {
+            for (let i = 0; i < clones.length; i++) {
+                const clone = clones[i];
+                if (clone.dragging || clone.drawableID === null) continue;
+                drawableCandidates.push(clone.drawableID);
             }
         }
         if (drawableCandidates.length === 0) return false;
@@ -1763,8 +1806,12 @@ class RenderedTarget extends Target {
         newClone._stretch = this._stretch.slice();
         newClone.rotationCenterOffset = this.rotationCenterOffset.slice();
         newClone.bubbleStyle = this.bubbleStyle ? Object.assign({}, this.bubbleStyle) : null;
-        newClone.size = this.size;
-        newClone.size2d = this.size2d;
+        // 原来是 `size = this.size` 再 `size2d = this.size2d`：两个设值器各新建一个 _size2d 数组，前一个白建。
+        // 值照旧取取值器的结果（模块角色读出来是 0 和 [0, 0]），碰撞索引的记号照旧打一次。
+        newClone._size = this.size;
+        const size2d = this.size2d;
+        newClone._size2d = [size2d[0], size2d[1]];
+        newClone._collisionMoved();
         newClone.currentCostume = this.currentCostume;
         newClone.currentTilemap = this.currentTilemap;
         if (this.tilemapBox) newClone.tilemapBox = this.tilemapBox;
@@ -1930,6 +1977,7 @@ class RenderedTarget extends Target {
         }
         this.drawableID = null;
         this.renderer = null;
+        if (runtime) runtime._targetDrawableChanged(this);
         // 插值会按它反写 drawable，留着会让回来的第一帧用离开时的起点
         this.interpolationData = null;
     }
@@ -1955,6 +2003,7 @@ class RenderedTarget extends Target {
                     this.drawableID = null;
                     this.renderer = null;
                 }
+                if (this.runtime) this.runtime._targetDrawableChanged(this);
             }
         }
         if (this.renderer) this.updateAllDrawableProperties();

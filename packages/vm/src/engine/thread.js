@@ -279,6 +279,20 @@ class Thread {
         this.inTargetList = false;
 
         /**
+         * 这条线程在 runtime.threads 里的下标（带校验，见 Runtime._threadIndex）。-2 是「从没被记过」，
+         * -1 是「运行时亲手把它从表里拿掉了」。只有 threads[_ti] === this 时才算数，所以记错只会退回 indexOf。
+         * @type {number}
+         */
+        this._ti = -2;
+
+        /**
+         * 边沿 hat 的条件已经由运行时在线程外求过、而且成立（见 Runtime._startEdgeHats）：编译产物的
+         * hat.edge 见到它就跳过求值，直接接着往下走。不然条件会再求一次，旧值已经是真，被判成「没触发」。
+         * @type {boolean}
+         */
+        this.edgePrefired = false;
+
+        /**
          * Cached result of getId(). Target and top block never change once the thread has been
          * pushed, and the id is looked up for every thread on every frame, so it is built once.
          * @type {?string}
@@ -462,7 +476,7 @@ class Thread {
         let record = records.get(topBlock);
         if (record === undefined) {
             // & should never appear in any IDs, so we can use it as a separator
-            record = {id: `${target.id}&${topBlock}`, instance: null, live: null, liveEpoch: -1};
+            record = {id: `${target.id}&${topBlock}`, instance: null, live: null, liveEpoch: -1, edge: null};
             records.set(topBlock, record);
         }
         target._lastRecordTop = topBlock;

@@ -267,6 +267,59 @@ const promote = (variable, runtime) => {
 };
 
 /**
+ * 克隆体的一份槽模式变量：和「先 new Variable 再 promote」得到的东西一样（字段、字段顺序、取值器、槽里的数和原文），
+ * 只是 `value` 一开始就是取值器。
+ *
+ * 原来那条路先建一个普通的数据属性 `value`，再 defineProperty 把它改成取值器：V8 碰到「数据属性改成取值器」
+ * 会把整个对象打成字典模式（实测 %HasFastProperties 为假），一次要一微秒多，克隆体每个数字变量都走一遍，
+ * 是建克隆体最贵的一步；之后编译产物以外读写这个变量（监视器、扩展、解释器）也一直走字典查找。
+ * 这里按构造函数同样的顺序直接摆字段，对象保持快速模式，所有克隆体的这类变量共用一个隐藏类。
+ * @param {import('../engine/variable')} original 本体的那份（已在槽模式）
+ * @param {?string} targetId 克隆体的 id
+ * @param {?import('../engine/runtime')} runtime The runtime.
+ * @returns {?import('../engine/variable')} 新变量；这个 id 不该进槽时返回 null，调用方走原来的路
+ */
+const cloneSlotted = (original, targetId, runtime) => {
+    // 调试钩子开着时构造函数要发 createVariable 事件，走原来的路
+    if (nonNumericIds.has(original.id) || global.$monitoringVariable) return null;
+    // 取值器读出来的就是 promote 当时会看到的值：没被写过时是原文那串字
+    const value = original.value;
+    const slot = new NumberSlot(typeof value === 'number' ? value : Number(value), runtime || null);
+    if (typeof value === 'string') {
+        slot.text = value;
+        slot.textNum = slot.v;
+    }
+    return new (slottedVariableClass(original.constructor))(original, targetId, slot);
+};
+
+/**
+ * 造克隆体槽模式变量用的构造函数：原型就是 Variable.prototype（instanceof、constructor 都还是 Variable），
+ * 走 `new` 比 Object.create 再逐个赋值快两成，而且所有实例从一开始就共用一个隐藏类。
+ * 按 Variable 类缓存一份（测试里会有不同的 Variable 模块实例）。
+ * @type {WeakMap<Function, Function>}
+ */
+const slottedClasses = new WeakMap();
+const slottedVariableClass = Variable => {
+    let SlottedVariable = slottedClasses.get(Variable);
+    if (SlottedVariable) return SlottedVariable;
+    SlottedVariable = function (original, targetId, slot) {
+        // 字段与 Variable 构造函数同样的顺序，之后才是 value 取值器和 _slot，和「先 new 再 promote」一样
+        this.id = original.id;
+        this.name = original.name;
+        this.type = original.type;
+        this.isCloud = original.isCloud;
+        this.targetId = targetId;
+        this._monitorUpToDate = false;
+        this._version = 0;
+        Object.defineProperty(this, 'value', SLOT_DESCRIPTOR);
+        this._slot = slot;
+    };
+    SlottedVariable.prototype = Variable.prototype;
+    slottedClasses.set(Variable, SlottedVariable);
+    return SlottedVariable;
+};
+
+/**
  * Move a variable back to a plain value.
  * @param {import('../engine/variable')} variable The variable.
  */
@@ -596,6 +649,7 @@ module.exports = {
     ensure,
     update,
     promote,
+    cloneSlotted,
     demote,
     demoteAll,
     isSlotted,

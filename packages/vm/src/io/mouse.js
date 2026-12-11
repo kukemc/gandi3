@@ -54,12 +54,10 @@ class Mouse {
     _pickTarget (x, y) {
         if (this.runtime.renderer) {
             const drawableID = this.runtime.renderer.pick(x, y);
-            for (let i = 0; i < this.runtime.targets.length; i++) {
-                const target = this.runtime.targets[i];
-                if (Object.prototype.hasOwnProperty.call(target, 'drawableID') &&
-                    target.drawableID === drawableID) {
-                    return target;
-                }
+            // 按 drawable 查表（runtime 的缓存），不扫全部克隆体；判据和原来一样：表里第一个是这个 drawable 的
+            const target = this.runtime.getTargetByDrawableId(drawableID);
+            if (target && Object.prototype.hasOwnProperty.call(target, 'drawableID')) {
+                return target;
             }
         }
         // Return the stage if no target was found

@@ -2,6 +2,7 @@ const twgl = require('twgl.js');
 
 const RenderConstants = require('./RenderConstants');
 const Skin = require('./Skin');
+const CollisionMask = require('./CollisionMask');
 
 const ShaderManager = require('./ShaderManager');
 
@@ -33,6 +34,13 @@ const __premultipliedColor = [0, 0, 0, 0];
 const PEN_BUFFER_SIZE_LARGER = 65520;
 const PEN_BUFFER_SIZE_SMALLER = 32760;
 
+/**
+ * 脏块占画布超过这个比例就不按块读了，整张读一次（一次大读比一次小读加拷贝便宜）。
+ * @type {number}
+ */
+const REGION_MAX_FRACTION = 0.5;
+
+
 class PenSkin extends Skin {
     /**
      * Create a Skin which implements a Scratch pen layer.
@@ -56,7 +64,21 @@ class PenSkin extends Skin {
         /** @type {WebGLFramebuffer} */
         this._framebuffer = null;
 
+        /*
+         * 剪影该怎么跟上画布（脏矩形，见 updateSilhouette）：
+         * - _dirtyFull：整张都可能变了（换了画布、上下文回来、或者外面有人直接写了 _silhouetteDirty）；
+         * - _dirtyRect：只有这一块变了，[x0, y0, x1, y1]，帧缓冲像素坐标（和 readPixels 的行列一样），含两端；
+         * - _pendingZero：画布清空过，剪影整张先置零（不用读回），再读脏块。
+         * _silhouetteDirty 是它们的取值器（下面），外面照旧读写它。
+         */
         /** @type {boolean} */
+        this._dirtyFull = false;
+        /** @type {?Array<number>} */
+        this._dirtyRect = null;
+        /** @type {boolean} */
+        this._pendingZero = false;
+        /** 按块读回用的暂存，只增不减。 @type {?Uint8Array} */
+        this._regionPixels = null;
         this._silhouetteDirty = false;
 
         /** @type {Uint8Array} */
@@ -86,6 +108,12 @@ class PenSkin extends Skin {
         // 舞台外绘制（#363）：默认画布与原舞台完全一致，仅在笔迹/图章落到舞台外时按需扩展并记录世界原点偏移
         this._canvasNativeSize = [this._nativeSize[0], this._nativeSize[1]];
         this._originOffset = [0, 0];
+        /**
+         * 画布中心在「纹素格」上的位置：_originOffset × renderQuality。跟着镜头挪画布时只取整数（见 setView），
+         * 旧内容整格平移过去，不重采样。
+         * @type {Array<number>}
+         */
+        this._originTexel = [0, 0];
         this._maxTextureSize = Math.min(renderer.gl.getParameter(renderer.gl.MAX_TEXTURE_SIZE) || 4096, 4096);
 
         // tw: create the extra data structures needed to buffer pen
@@ -117,6 +145,16 @@ class PenSkin extends Skin {
 
         this.onNativeSizeChanged = this.onNativeSizeChanged.bind(this);
         this._renderer.on(RenderConstants.Events.NativeSizeChanged, this.onNativeSizeChanged);
+
+        // 渲染器每帧只对登记过的画笔层对镜头（RenderWebGL.syncPenViews）
+        if (renderer._penSkins) renderer._penSkins.add(this);
+
+        /**
+         * 上一张画布留下来的纹理和帧缓冲，尺寸和现在这张一样。镜头平移时画布每帧换一次位置、尺寸不变，
+         * 两张来回用，不用每帧建一张新纹理、丢一张旧的。
+         * @type {?{texture: WebGLTexture, framebuffer: object, width: number, height: number}}
+         */
+        this._spare = null;
 
         this._setCanvasSize(renderer.getNativeSize());
     }
@@ -150,6 +188,22 @@ class PenSkin extends Skin {
             }
         });
 
+        /*
+         * 一条线一个实例：颜色、粗细长度、端点每条线只写一份，6 个顶点共用（a_position 前 6 个顶点就是
+         * 那个四边形，原缓冲开头正好是它）。原来每条线把同样的 10 个数抄 6 遍。着色器一行不改，顶点着色器
+         * 拿到的每个属性值和原来逐字相同，画出来的像素也就相同。
+         * 没有实例化（WebGL 1 又没有 ANGLE_instanced_arrays）就照原来抄 6 遍。
+         */
+        const gl = this._renderer.gl;
+        this._instancedLines = typeof gl.drawArraysInstanced === 'function' &&
+            typeof gl.vertexAttribDivisor === 'function' && PenSkin.INSTANCED_LINES;
+        if (this._instancedLines) {
+            const attribs = this._lineBufferInfo.attribs;
+            attribs.a_lineColor.divisor = 1;
+            attribs.a_lineThicknessAndLength.divisor = 1;
+            attribs.a_penPoints.divisor = 1;
+        }
+
         const NO_EFFECTS = 0;
         /** @type {twgl.ProgramInfo} */
         this._lineShader = this._renderer._shaderManager.getShader(ShaderManager.DRAW_MODE.line, NO_EFFECTS);
@@ -172,6 +226,7 @@ class PenSkin extends Skin {
         const pixels = silhouette._colorData;
         this._size = null;
         this._framebuffer = null;
+        this._spare = null;
         this._setCanvasSize(size);
         if (pixels && silhouette._width === size[0] && silhouette._height === size[1]) {
             gl.bindTexture(gl.TEXTURE_2D, this._texture);
@@ -185,12 +240,70 @@ class PenSkin extends Skin {
     }
 
     /**
+     * 剪影要不要重读。外面（渲染器、扩展）照旧读写这个字段：写 true 当成「整张都可能变了」，
+     * 写 false 当成「已经对上了」。画笔自己画线、图章只记脏块（_markDirty）。
+     * @type {boolean}
+     */
+    get _silhouetteDirty () {
+        return this._dirtyFull || this._dirtyRect !== null || this._pendingZero;
+    }
+
+    set _silhouetteDirty (value) {
+        if (value) {
+            this._dirtyFull = true;
+        } else {
+            this._dirtyFull = false;
+            this._dirtyRect = null;
+            this._pendingZero = false;
+        }
+    }
+
+    /**
+     * 记一块脏了，帧缓冲像素坐标（行 0 是 readPixels 的第 0 行），含两端；会被夹进画布。
+     * @param {number} x0 左。
+     * @param {number} y0 下（行号小的一边）。
+     * @param {number} x1 右。
+     * @param {number} y1 上。
+     */
+    _markDirty (x0, y0, x1, y1) {
+        if (this._dirtyFull) return;
+        const size = this._size;
+        if (!size) {
+            this._dirtyFull = true;
+            return;
+        }
+        // NaN / Infinity（坐标给了个怪数）：不赌，整张。
+        if (!(x0 <= x1) || !(y0 <= y1) || !isFinite(x0) || !isFinite(x1) || !isFinite(y0) || !isFinite(y1)) {
+            if (x0 > x1 || y0 > y1) return;
+            this._dirtyFull = true;
+            return;
+        }
+        x0 = Math.max(0, Math.floor(x0));
+        y0 = Math.max(0, Math.floor(y0));
+        x1 = Math.min(size[0] - 1, Math.ceil(x1));
+        y1 = Math.min(size[1] - 1, Math.ceil(y1));
+        if (x0 > x1 || y0 > y1) return;
+        const r = this._dirtyRect;
+        if (r === null) {
+            this._dirtyRect = [x0, y0, x1, y1];
+        } else {
+            if (x0 < r[0]) r[0] = x0;
+            if (y0 < r[1]) r[1] = y0;
+            if (x1 > r[2]) r[2] = x1;
+            if (y1 > r[3]) r[3] = y1;
+        }
+    }
+
+    /**
      * Dispose of this object. Do not use it after calling this method.
      */
     dispose () {
         this._renderer.removeListener(RenderConstants.Events.NativeSizeChanged, this.onNativeSizeChanged);
-        this._renderer.gl.deleteTexture(this._texture);
+        if (this._renderer._penSkins) this._renderer._penSkins.delete(this);
+        this._deleteCanvas(this._texture, this._framebuffer);
+        this._dropSpare();
         this._texture = null;
+        this._framebuffer = null;
         super.dispose();
     }
 
@@ -239,7 +352,15 @@ class PenSkin extends Skin {
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
 
-        this._silhouetteDirty = true;
+        // 整张都是 0 了：剪影不用读回，直接置零（之前记的脏块一并作废）。开着剪裁（扩展留下的）时
+        // 清掉的只是一部分，那就照原来整张读。
+        if (gl.isEnabled(gl.SCISSOR_TEST)) {
+            this._silhouetteDirty = true;
+        } else {
+            this._dirtyFull = false;
+            this._dirtyRect = null;
+            this._pendingZero = true;
+        }
     }
 
     /**
@@ -255,20 +376,77 @@ class PenSkin extends Skin {
      */
     setView (cx, cy, w, h) {
         const q = this.renderQuality || 1;
-        const limit = Math.floor(this._maxTextureSize / q);
-        w = Math.max(1, Math.min(limit, Math.ceil(w / 2) * 2));
-        h = Math.max(1, Math.min(limit, Math.ceil(h / 2) * 2));
-        cx = Math.round(cx);
-        cy = Math.round(cy);
-        const [cw, ch] = this._canvasNativeSize;
-        const [ox, oy] = this._originOffset;
-        if (cw === w && ch === h && ox === cx && oy === cy) return;
-        // 先把已缓冲的线段刷进旧画布，再挪
-        this._renderer._doExitDrawRegion();
-        this._canvasNativeSize = [w, h];
-        this._originOffset = [cx, cy];
-        this._setCanvasSize([Math.round(w * q), Math.round(h * q)], true, [cw, ch], [ox, oy]);
+        const geometry = this._viewGeometry(cx, cy, w, h, q);
+        const size = this._size;
+        if (size && size[0] === geometry.size[0] && size[1] === geometry.size[1] &&
+            this._originTexel[0] === geometry.texel[0] && this._originTexel[1] === geometry.texel[1]) return;
+        const old = this._geometry();
+        this._applyGeometry(geometry, q);
+        this._setCanvasSize(geometry.size, true, old);
         this.emit(Skin.Events.WasAltered);
+    }
+
+    /**
+     * 镜头看着 (cx, cy, w, h) 这一块时画布该多大、放在哪，全按纹素取整。
+     *
+     * 跟着镜头挪画布时旧内容要搬进新画布。以前中心按舞台单位取整、尺寸按舞台单位取偶数，开了高清画笔
+     * （renderQuality 是 3.4 这种小数）以后新旧画布的纹素格对不齐，每挪一次就用最近邻重采样一次：
+     * 有的列被复制、有的被丢掉，镜头动得越久笔迹越走样，粗细忽大忽小、整条线抖成波浪。现在中心落在
+     * 整纹素上，宽高的奇偶和「镜头没动时那张画布」一样，所有画布共用同一张纹素格，搬过去是逐像素拷贝。
+     * @param {number} cx 中心 x。
+     * @param {number} cy 中心 y。
+     * @param {number} w 宽。
+     * @param {number} h 高。
+     * @param {number} q renderQuality。
+     * @returns {{size: Array<number>, texel: Array<number>, native: Array<number>, offset: Array<number>}} 画布几何。
+     * @private
+     */
+    _viewGeometry (cx, cy, w, h, q) {
+        const nw = this._nativeSize[0];
+        const nh = this._nativeSize[1];
+        const homeW = Math.round(nw * q);
+        const homeH = Math.round(nh * q);
+        // 镜头在原位：就是原来那张和舞台一样大的画布，一分不差
+        if (Math.abs(cx) < 1e-6 && Math.abs(cy) < 1e-6 && Math.abs(w - nw) < 1e-6 && Math.abs(h - nh) < 1e-6) {
+            return {size: [homeW, homeH], texel: [0, 0], native: [nw, nh], offset: [0, 0]};
+        }
+        const max = this._maxTextureSize;
+        const fit = (length, parity) => {
+            let n = Math.max(1, Math.ceil((length * q) - 1e-6));
+            if ((n % 2) !== parity) n++;
+            if (n > max) n = (max % 2) === parity ? max : max - 1;
+            return n;
+        };
+        const pw = fit(w, homeW % 2);
+        const ph = fit(h, homeH % 2);
+        const tx = Math.round(cx * q);
+        const ty = Math.round(cy * q);
+        return {size: [pw, ph], texel: [tx, ty], native: [pw / q, ph / q], offset: [tx / q, ty / q]};
+    }
+
+    /**
+     * @returns {{size: ?Array<number>, texel: Array<number>, offset: Array<number>, q: number}} 现在这张画布的几何。
+     * @private
+     */
+    _geometry () {
+        return {
+            size: this._size,
+            texel: this._originTexel.slice(),
+            offset: this._originOffset.slice(),
+            q: this.renderQuality || 1
+        };
+    }
+
+    /**
+     * @param {object} geometry _viewGeometry 的结果。
+     * @param {number} q renderQuality。
+     * @private
+     */
+    _applyGeometry (geometry, q) {
+        this._canvasNativeSize = geometry.native;
+        this._originOffset = geometry.offset;
+        this._originTexel = geometry.texel;
+        this.renderQuality = q;
     }
 
     /**
@@ -300,8 +478,7 @@ class PenSkin extends Skin {
             x0 + offset, y0 + offset,
             x1 + offset, y1 + offset
         );
-
-        this._silhouetteDirty = true;
+        // 脏块在 _drawLineOnBuffer 里按纹素坐标记了，这里不再整张标脏。
     }
 
     /**
@@ -338,6 +515,9 @@ class PenSkin extends Skin {
         }
 
         const gl = this._renderer.gl;
+        // 进画线区时 twgl 已经按 divisor = 1 设好了三个实例属性；一条线都没刷（或者刷之后又进来过）也要放回 0，
+        // 别的代码（fx 里有直接调 gl 的）默认 divisor 是 0。
+        if (this._instancedLines) this._resetLineDivisors(gl);
 
         twgl.bindFramebufferInfo(gl, null);
     }
@@ -367,19 +547,29 @@ class PenSkin extends Skin {
     _exitDrawTexture () {
         this._exitUsePenBuffer();
     }
-    _drawPenTexture (texture, oldCanvasNativeSize, oldOriginOffset) {
+    _drawPenTexture (texture, old) {
         this._renderer.enterDrawRegion(this._drawTextureRegionId);
         const gl = this._renderer.gl;
         const width = this._size[0];
         const height = this._size[1];
 
         let modelMatrix;
-        if (oldCanvasNativeSize && oldOriginOffset) {
+        if (old && old.size) {
             const q = this.renderQuality || 1;
-            const oldW = oldCanvasNativeSize[0] * q;
-            const oldH = oldCanvasNativeSize[1] * q;
-            const tx = -(oldOriginOffset[0] - this._originOffset[0]) * q;
-            const ty = -(oldOriginOffset[1] - this._originOffset[1]) * q;
+            let tx;
+            let ty;
+            let oldW = old.size[0];
+            let oldH = old.size[1];
+            if (old.q === q) {
+                // 同一张纹素格：整格平移，逐像素拷贝
+                tx = this._originTexel[0] - old.texel[0];
+                ty = this._originTexel[1] - old.texel[1];
+            } else {
+                tx = (this._originOffset[0] - old.offset[0]) * q;
+                ty = (this._originOffset[1] - old.offset[1]) * q;
+                oldW *= q / old.q;
+                oldH *= q / old.q;
+            }
             modelMatrix = twgl.m4.scale(
                 twgl.m4.translation(twgl.v3.create(tx, ty, 0)),
                 twgl.v3.create(oldW, oldH, 1)
@@ -458,6 +648,42 @@ class PenSkin extends Skin {
 
         // tw: apply renderQuality
         const lineThickness = (penAttributes.diameter || DefaultPenAttributes.diameter) * this.renderQuality;
+
+        // 脏块：a_penPoints 存的是 (x, -y)，裁剪空间 = 它 × 2 / 画布尺寸，所以列 = W/2 + x，行 = H/2 - y
+        // （帧缓冲第 0 行是舞台顶边，和图章的 viewport 一致）。四边形绕线段往外撑 r = 粗细/2 + √2，
+        // 转了角度以后四个角离端点最远 r·√2，再加 2 格余量。
+        if (!this._dirtyFull) {
+            const halfW = this._size[0] / 2;
+            const halfH = this._size[1] / 2;
+            const reach = (((lineThickness * 0.5) + Math.SQRT2) * Math.SQRT2) + 2;
+            this._markDirty(
+                halfW + Math.min(x0, x1) - reach, halfH - Math.max(y0, y1) - reach,
+                halfW + Math.max(x0, x1) + reach, halfH - Math.min(y0, y1) + reach
+            );
+        }
+        if (this._instancedLines) {
+            // 一条线一个实例，每样只写一份（缓冲能装的线是原来的 6 倍，满了才刷）
+            if (this.a_lineColorIndex + 4 > PEN_BUFFER_SIZE_LARGER) {
+                this._flushLines();
+            }
+            const c = this.a_lineColorIndex;
+            this.a_lineColor[c] = __premultipliedColor[0];
+            this.a_lineColor[c + 1] = __premultipliedColor[1];
+            this.a_lineColor[c + 2] = __premultipliedColor[2];
+            this.a_lineColor[c + 3] = __premultipliedColor[3];
+            this.a_lineColorIndex = c + 4;
+            const t = this.a_lineThicknessAndLengthIndex;
+            this.a_lineThicknessAndLength[t] = lineThickness;
+            this.a_lineThicknessAndLength[t + 1] = lineLength;
+            this.a_lineThicknessAndLengthIndex = t + 2;
+            const p = this.a_penPointsIndex;
+            this.a_penPoints[p] = x0;
+            this.a_penPoints[p + 1] = -y0;
+            this.a_penPoints[p + 2] = lineDiffX;
+            this.a_penPoints[p + 3] = -lineDiffY;
+            this.a_penPointsIndex = p + 4;
+            return;
+        }
         // tw: write pen draws to buffers where they will be flushed later
         for (let i = 0; i < 6; i++) {
             this.a_lineColor[this.a_lineColorIndex] = __premultipliedColor[0];
@@ -486,6 +712,20 @@ class PenSkin extends Skin {
         }
     }
 
+    /**
+     * 画线程序那三个实例属性的 divisor 放回 0。
+     * @param {WebGLRenderingContext} gl 上下文。
+     * @private
+     */
+    _resetLineDivisors (gl) {
+        const setters = this._lineShader && this._lineShader.attribSetters;
+        if (!setters) return;
+        for (const name of ['a_lineColor', 'a_lineThicknessAndLength', 'a_penPoints']) {
+            const setter = setters[name];
+            if (setter) gl.vertexAttribDivisor(setter.location, 0);
+        }
+    }
+
     // tw: resets indexes in the pen drawing buffers
     _resetAttributeIndexes () {
         this.a_lineColorIndex = 0;
@@ -498,6 +738,22 @@ class PenSkin extends Skin {
         const gl = this._renderer.gl;
 
         const currentShader = this._lineShader;
+
+        if (this._instancedLines) {
+            // 只传用到的那一段：subarray 是同一块内存上的视图，不分配也不复制
+            const attribs = this._lineBufferInfo.attribs;
+            twgl.setAttribInfoBufferFromArray(gl, attribs.a_lineColor, this.a_lineColor.subarray(0, this.a_lineColorIndex), 0);
+            twgl.setAttribInfoBufferFromArray(gl, attribs.a_penPoints, this.a_penPoints.subarray(0, this.a_penPointsIndex), 0);
+            twgl.setAttribInfoBufferFromArray(gl, attribs.a_lineThicknessAndLength,
+                this.a_lineThicknessAndLength.subarray(0, this.a_lineThicknessAndLengthIndex), 0);
+            // 带 divisor 设属性（twgl 按 attribs[*].divisor 调 vertexAttribDivisor）
+            twgl.setBuffersAndAttributes(gl, currentShader, this._lineBufferInfo);
+            gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.a_lineThicknessAndLengthIndex / 2);
+            // divisor 是上下文状态、跟着属性槽走，不跟程序走：放回 0，免得后面别的绘制在同一槽上按实例前进
+            this._resetLineDivisors(gl);
+            this._resetAttributeIndexes();
+            return;
+        }
 
         // If only a small amount of data needs to be uploaded, only upload part of the data.
         // todo: need to see if this helps and fine tune this number
@@ -543,8 +799,7 @@ class PenSkin extends Skin {
         twgl.drawBufferInfo(gl, this._lineBufferInfo, gl.TRIANGLES, this.a_lineThicknessAndLengthIndex / 2);
 
         this._resetAttributeIndexes();
-
-        this._silhouetteDirty = true;
+        // 脏块在 _drawLineOnBuffer 记线的时候已经记了
     }
 
     /**
@@ -556,6 +811,7 @@ class PenSkin extends Skin {
         this._nativeSize = event.newSize;
         this._canvasNativeSize = [event.newSize[0], event.newSize[1]];
         this._originOffset = [0, 0];
+        this._originTexel = [0, 0];
         this._setCanvasSize([
             Math.round(event.newSize[0] * this.renderQuality),
             Math.round(event.newSize[1] * this.renderQuality)
@@ -567,18 +823,22 @@ class PenSkin extends Skin {
      * Set the size of the pen canvas.
      * @param {Array<int>} canvasSize - the new width and height for the canvas.
      * @param {boolean} [preserve=true] - whether to copy the old texture into the new canvas.
-     * @param {Array<number>} [oldCanvasNativeSize] - previous logical canvas size for offset migration.
-     * @param {Array<number>} [oldOriginOffset] - previous world center offset for offset migration.
+     * @param {?object} [old] - 旧画布的几何（_geometry），给了就按位置搬过去；不给就把旧内容拉伸铺满新画布。
      * @private
      */
-    _setCanvasSize (canvasSize, preserve = true, oldCanvasNativeSize = null, oldOriginOffset = null) {
-        const [width, height] = canvasSize;
+    _setCanvasSize (canvasSize, preserve = true, old = null) {
+        const width = canvasSize[0];
+        const height = canvasSize[1];
 
         // tw: do not resize if new size === old size and no origin shift
-        if (this._size && this._size[0] === width && this._size[1] === height && !oldOriginOffset) {
+        if (this._size && this._size[0] === width && this._size[1] === height && !old) {
             return;
         }
 
+        // 还缓冲着的线段属于旧画布（坐标也是按旧的中心算的），先刷进去再换。上下文刚回来时没有旧画布，不刷
+        if (this._size) this._renderer._doExitDrawRegion();
+
+        const oldSize = this._size;
         this._size = canvasSize;
         // 旋转中心按当前画布逻辑尺寸与世界原点偏移计算（皮肤 Y 向下，世界 Y 向上，#363）
         this._rotationCenter[0] = (this._canvasNativeSize[0] / 2) - this._originOffset[0];
@@ -588,31 +848,33 @@ class PenSkin extends Skin {
 
         // tw: store current texture to redraw it later
         const oldTexture = this._texture;
+        const oldFramebuffer = this._framebuffer;
 
-        this._texture = twgl.createTexture(
-            gl,
-            {
-                mag: gl.NEAREST,
-                min: gl.NEAREST,
-                wrap: gl.CLAMP_TO_EDGE,
-                width,
-                height
-            }
-        );
-
-        const attachments = [
-            {
-                format: gl.RGBA,
-                attachment: this._texture
-            }
-        ];
-
-        if (this._framebuffer) {
-            // tw: resize framebuffer info doesn't work here, so always make a new framebuffer
-            // twgl.resizeFramebufferInfo(gl, this._framebuffer, attachments, width, height);
-            this._framebuffer = twgl.createFramebufferInfo(gl, attachments, width, height);
+        /*
+         * 镜头平移时每帧都换一次画布、尺寸不变：上一张留作备用，两张来回用。以前每帧新建一张纹理和帧缓冲，
+         * 帧缓冲从来不删，镜头一直动就一直漏。
+         */
+        const spare = this._spare;
+        this._spare = null;
+        if (spare && spare.width === width && spare.height === height) {
+            this._texture = spare.texture;
+            this._framebuffer = spare.framebuffer;
+            twgl.bindFramebufferInfo(gl, this._framebuffer);
         } else {
-            this._framebuffer = twgl.createFramebufferInfo(gl, attachments, width, height);
+            if (spare) this._deleteCanvas(spare.texture, spare.framebuffer);
+            this._texture = twgl.createTexture(
+                gl,
+                {
+                    mag: gl.NEAREST,
+                    min: gl.NEAREST,
+                    wrap: gl.CLAMP_TO_EDGE,
+                    width,
+                    height
+                }
+            );
+            // tw: resize framebuffer info doesn't work here, so always make a new framebuffer
+            this._framebuffer = twgl.createFramebufferInfo(gl, [{format: gl.RGBA, attachment: this._texture}],
+                width, height);
         }
 
         gl.clearColor(0, 0, 0, 0);
@@ -620,16 +882,41 @@ class PenSkin extends Skin {
 
         // tw: preserve old texture when resizing
         if (oldTexture && preserve) {
-            this._drawPenTexture(oldTexture, oldCanvasNativeSize, oldOriginOffset);
+            this._drawPenTexture(oldTexture, old);
         }
         if (oldTexture) {
-            gl.deleteTexture(oldTexture);
+            if (oldSize && oldSize[0] === width && oldSize[1] === height) {
+                this._spare = {texture: oldTexture, framebuffer: oldFramebuffer, width, height};
+            } else {
+                this._deleteCanvas(oldTexture, oldFramebuffer);
+            }
         }
 
-        this._silhouettePixels = new Uint8Array(Math.floor(width * height * 4));
-        this._silhouetteImageData = new ImageData(width, height);
+        // 尺寸没变就接着用：全屏高清时一份好几 MB，镜头动着时每帧重新分配就是每帧好几 MB 的垃圾
+        if (!this._silhouetteImageData || this._silhouetteImageData.width !== width ||
+            this._silhouetteImageData.height !== height) {
+            // 剪影直接读进 ImageData（见 _readFull），原来那块等大的 _silhouettePixels 不再要了
+            this._silhouetteImageData = new ImageData(width, height);
+        }
 
         this._silhouetteDirty = true;
+    }
+
+    /**
+     * @param {?WebGLTexture} texture 纹理。
+     * @param {?object} framebuffer twgl 的 FramebufferInfo。
+     * @private
+     */
+    _deleteCanvas (texture, framebuffer) {
+        const gl = this._renderer.gl;
+        if (texture) gl.deleteTexture(texture);
+        if (framebuffer && framebuffer.framebuffer) gl.deleteFramebuffer(framebuffer.framebuffer);
+    }
+
+    /** @private */
+    _dropSpare () {
+        if (this._spare) this._deleteCanvas(this._spare.texture, this._spare.framebuffer);
+        this._spare = null;
     }
 
     // tw: sets the "quality" of the pen skin
@@ -645,11 +932,14 @@ class PenSkin extends Skin {
         if (this.renderQuality === quality) {
             return;
         }
-        this.renderQuality = quality;
-        this._setCanvasSize([
-            Math.round(this._canvasNativeSize[0] * quality),
-            Math.round(this._canvasNativeSize[1] * quality)
-        ]);
+        // 换倍数时纹素格也换了：按新倍数重新对齐位置，旧内容按比例缩放过去（这一次的重采样免不了）
+        const old = this._geometry();
+        const geometry = this._viewGeometry(this._originOffset[0], this._originOffset[1],
+            this._canvasNativeSize[0], this._canvasNativeSize[1], quality);
+        this._applyGeometry(geometry, quality);
+        this._dropSpare();
+        this._setCanvasSize(geometry.size, true, old);
+        this.emit(Skin.Events.WasAltered);
     }
 
     /**
@@ -657,22 +947,108 @@ class PenSkin extends Skin {
      * now before someone wants to use our silhouette.
      */
     updateSilhouette () {
-        if (this._silhouetteDirty) {
-            this._renderer.enterDrawRegion(this._usePenBufferDrawRegionId);
-            // Sample the framebuffer's pixels into the silhouette instance
-            const gl = this._renderer.gl;
-            gl.readPixels(
-                0, 0,
-                this._size[0], this._size[1],
-                gl.RGBA, gl.UNSIGNED_BYTE, this._silhouettePixels
-            );
+        if (!this._silhouetteDirty) return;
+        // 先进画笔缓冲这个绘制区：还缓冲着没画的线段会在退出画线区时刷进去
+        this._renderer.enterDrawRegion(this._usePenBufferDrawRegionId);
+        const gl = this._renderer.gl;
+        const silhouette = this._silhouette;
+        const imageData = this._silhouetteImageData;
+        const data = imageData.data;
+        const width = this._size[0];
+        const height = this._size[1];
 
-            this._silhouetteImageData.data.set(this._silhouettePixels);
-            this._silhouette.update(this._silhouetteImageData, true /* isPremultiplied */);
+        /*
+         * 局部更新的前提：剪影现在装的就是我们这份 ImageData（没被扩展置空、换掉、改尺寸），
+         * update / updateRegion 都还是 CollisionMask 装上的那两个（扩展换过就整张 update，让它的包装照样被调到）。
+         * 不满足就和原来一样整张读回、整张 update。
+         */
+        const partial = !this._dirtyFull && silhouette._colorData === data &&
+            silhouette._width === width && silhouette._height === height &&
+            CollisionMask.regionUpdatable(silhouette);
+        const rect = this._dirtyRect;
+        const area = rect === null ? 0 : (rect[2] - rect[0] + 1) * (rect[3] - rect[1] + 1);
+        if (!partial || area > width * height * REGION_MAX_FRACTION) {
+            this._readFull(gl, data);
+            silhouette.update(imageData, true /* isPremultiplied */);
+        } else {
+            if (this._pendingZero) {
+                // 清空过：整张置零，不读
+                data.fill(0);
+                if (rect === null) silhouette.updateRegion(0, 0, width, height);
+            }
+            if (rect !== null) {
+                const w = rect[2] - rect[0] + 1;
+                const h = rect[3] - rect[1] + 1;
+                this._readRegion(gl, data, rect[0], rect[1], w, h, width);
+                if (this._pendingZero) {
+                    silhouette.updateRegion(0, 0, width, height);
+                } else {
+                    silhouette.updateRegion(rect[0], rect[1], w, h);
+                }
+            }
+        }
+        this._silhouetteDirty = false;
+    }
 
-            this._silhouetteDirty = false;
+    /**
+     * 整张读回，直接读进 ImageData 的缓冲（原来先读进一块 Uint8Array 再整块拷一遍）。
+     * @param {WebGLRenderingContext} gl 上下文。
+     * @param {Uint8ClampedArray} data ImageData 的像素。
+     * @private
+     */
+    _readFull (gl, data) {
+        gl.readPixels(0, 0, this._size[0], this._size[1], gl.RGBA, gl.UNSIGNED_BYTE, this._bytesOf(data));
+    }
+
+    /**
+     * 只读一块，写进 ImageData 里对应的行列。WebGL 2 用 PACK_ROW_LENGTH 直接读到位；WebGL 1 读进暂存再逐行拷。
+     * @param {WebGLRenderingContext} gl 上下文。
+     * @param {Uint8ClampedArray} data ImageData 的像素。
+     * @param {number} x 左（列）。
+     * @param {number} y 行（帧缓冲第 0 行就是数组第 0 行）。
+     * @param {number} w 宽。
+     * @param {number} h 高。
+     * @param {number} stride 画布宽（像素）。
+     * @private
+     */
+    _readRegion (gl, data, x, y, w, h, stride) {
+        const bytes = this._bytesOf(data);
+        if (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext &&
+            gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) === null) {
+            gl.pixelStorei(gl.PACK_ROW_LENGTH, stride);
+            gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, bytes, ((y * stride) + x) * 4);
+            gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
+            return;
+        }
+        const need = w * h * 4;
+        if (!this._regionPixels || this._regionPixels.length < need) this._regionPixels = new Uint8Array(need);
+        const tmp = this._regionPixels.length === need ? this._regionPixels : this._regionPixels.subarray(0, need);
+        gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, tmp);
+        const rowBytes = w * 4;
+        for (let row = 0; row < h; row++) {
+            bytes.set(tmp.subarray(row * rowBytes, (row + 1) * rowBytes), (((y + row) * stride) + x) * 4);
         }
     }
+
+    /**
+     * ImageData 的像素是 Uint8ClampedArray，readPixels 在 WebGL 1 只收 Uint8Array：在同一块内存上套一个视图。
+     * @param {Uint8ClampedArray} data 像素。
+     * @returns {Uint8Array} 同一块内存。
+     * @private
+     */
+    _bytesOf (data) {
+        let view = this._silhouetteBytes;
+        if (!view || view.buffer !== data.buffer || view.byteOffset !== data.byteOffset || view.length !== data.length) {
+            view = this._silhouetteBytes = new Uint8Array(data.buffer, data.byteOffset, data.length);
+        }
+        return view;
+    }
 }
+
+/**
+ * 画线走实例化（一条线一个实例）。只在新建画笔层 / 上下文回来时读一次；关掉就回到每条线 6 个顶点的老路。
+ * @type {boolean}
+ */
+PenSkin.INSTANCED_LINES = true;
 
 module.exports = PenSkin;

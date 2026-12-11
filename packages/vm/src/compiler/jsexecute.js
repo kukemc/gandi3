@@ -86,7 +86,8 @@ runtimeFunctions.waitThreads = `const waitThreads = function*(threads) {
         // determine whether any threads are running
         let anyRunning = false;
         for (let i = 0; i < threads.length; i++) {
-            if (runtime.threads.indexOf(threads[i]) !== -1) {
+            // O(1)：原来 indexOf 每 tick 每个接收者扫一遍整张线程表（接收者刚 push，在表尾）
+            if (runtime.hasThread(threads[i])) {
                 anyRunning = true;
                 break;
             }
@@ -870,5 +871,13 @@ execute.runtimeSourceText = () => baseRuntime + Object.keys(runtimeFunctions).so
 execute.runtimeFunctions = runtimeFunctions;
 execute.saveGlobalState = saveGlobalState;
 execute.restoreGlobalState = restoreGlobalState;
+/**
+ * 运行时在线程外求边沿 hat 的条件时（Runtime._pollEdgeHats）把探针线程设成当前线程：条件里的 distance 之类
+ * 运行时函数读的是 globalState.thread。调用方用 saveGlobalState / restoreGlobalState 包住。
+ * @param {Thread} thread 线程。
+ */
+execute.setCurrentThread = thread => {
+    globalState.thread = thread;
+};
 
 module.exports = execute;

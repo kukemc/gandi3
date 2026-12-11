@@ -40,6 +40,7 @@ import ToolboxSettings from '@/blocks/ToolboxSettings';
 import {QUICKADD_OPEN_EVENT, type QuickAddOpenDetail} from '@/quickadd/QuickAdd';
 import {useDock} from '@/dock/DockContext';
 import {engine} from '@/vm/engine';
+import {PartsSignature} from '@/vm/partsSignature';
 import {onThemeApplied} from '@/theme';
 import {TOOLBOX_STRIP_WIDTH, useSettings} from '@/settings';
 import {onUiScale, uiBlockScale, uiPx, uiScale} from '@/ui/uiScale';
@@ -1084,7 +1085,11 @@ const ToolboxPanel: React.FC<{
          * which sprite the palette is serving, whether it is the stage, and
          * the costume and sound names the dropdowns are built from.
          */
-        let was = '';
+        /*
+         * 逐项比，不拼串：这条每帧都跑，变量多的作品里拼 `id:名字` 长串是积木栏每帧最大的一笔。
+         * 第一次 commit 一定算变了，和原来 `was = ''` 的第一次照样重建一致。
+         */
+        const sig = new PartsSignature();
         /*
          * 变量和列表叫什么。
          *
@@ -1093,9 +1098,15 @@ const ToolboxPanel: React.FC<{
          * 代码区跟着刷新成新名字，积木栏还是旧的。只看名字不看值：值每帧都在变。
          */
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const variableNames = (owner: any): string => {
+        const addVariableNames = (owner: any): void => {
             const vars = owner?.variables ?? {};
-            return Object.keys(vars).map(id => `${id}:${vars[id].name}`).join('|');
+            // 键数先放进去，名单本身增删也算变（原来拼串时由分隔符带出来）
+            const ids = Object.keys(vars);
+            sig.add(ids.length);
+            for (let i = 0; i < ids.length; i++) {
+                sig.add(ids[i]);
+                sig.add(vars[ids[i]].name);
+            }
         };
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const stageOf = (target: any): any => {
@@ -1111,18 +1122,22 @@ const ToolboxPanel: React.FC<{
             }
             // 角色被拖动（或者脚本在挪它）：只换那几个数字，不重建。
             syncPositionDefaults(workspace.current?.getFlyout?.(), target);
-            const now = [
-                target.id,
-                target.isStage,
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                target.getCostumes().map((c: any) => c.name).join(''),
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                target.getSounds().map((s: any) => s.name).join(''),
-                variableNames(target),
-                variableNames(target.isStage ? null : stageOf(target))
-            ].join('');
-            if (now !== was) {
-                was = now;
+            sig.begin();
+            sig.add(target.id);
+            sig.add(target.isStage);
+            const costumes = target.getCostumes();
+            sig.add(costumes.length);
+            for (let i = 0; i < costumes.length; i++) {
+                sig.add(costumes[i].name);
+            }
+            const sounds = target.getSounds();
+            sig.add(sounds.length);
+            for (let i = 0; i < sounds.length; i++) {
+                sig.add(sounds[i].name);
+            }
+            addVariableNames(target);
+            addVariableNames(target.isStage ? null : stageOf(target));
+            if (sig.commit()) {
                 run();
             }
         };

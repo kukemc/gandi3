@@ -9,6 +9,9 @@ const {Map} = require('immutable');
 const log = require('../util/log');
 const StringUtil = require('../util/string-util');
 const VariableUtil = require('../util/variable-util');
+// 顶层引入：它只依赖 cast / extension-compile / log，不会绕回这里。原来写在 duplicateVariable 里，
+// 每复制一个变量就 require 一次（打包后是一次模块表查找，node 里是一次路径解析）。
+const NumericVariables = require('../compiler/numeric-variables');
 
 /**
  * @fileoverview
@@ -629,6 +632,11 @@ class Target extends EventEmitter {
     duplicateVariable (id, optKeepOriginalId, targetId) {
         if (Object.prototype.hasOwnProperty.call(this.variables, id)) {
             const originalVariable = this.variables[id];
+            // 克隆体（保留 id）的槽模式变量一步造好，不经过「数据属性改取值器」，见 numeric-variables 的 cloneSlotted
+            if (optKeepOriginalId && originalVariable._slot && originalVariable.type === Variable.SCALAR_TYPE) {
+                const slotted = NumericVariables.cloneSlotted(originalVariable, targetId, this.runtime);
+                if (slotted !== null) return slotted;
+            }
             const newVariable = new Variable(
                 optKeepOriginalId ? id : null, // conditionally keep original id or generate a new one
                 originalVariable.name,
@@ -643,7 +651,7 @@ class Target extends EventEmitter {
                 // Clones share compiled scripts with their original, so a variable the compiler keeps
                 // in an unboxed slot must be in slot mode on the clone as well.
                 if (originalVariable._slot) {
-                    require('../compiler/numeric-variables').promote(newVariable, this.runtime);
+                    NumericVariables.promote(newVariable, this.runtime);
                 }
             }
             return newVariable;
@@ -661,6 +669,18 @@ class Target extends EventEmitter {
      * @return {object} The duplicated dictionary of variables
      */
     duplicateVariables (targetId, optBlocks) {
+        if (!optBlocks) {
+            // 建克隆体走这里（保留 id）：每个克隆体一次，原来的 reduce + 闭包 + 每个 id 一次 hasOwnProperty
+            // 在十来个变量的角色上占建克隆体的一成。结果逐项相同：同样的键序（Object.keys）、同样的对象。
+            const variables = this.variables;
+            const ids = Object.keys(variables);
+            const copy = {};
+            for (let i = 0; i < ids.length; i++) {
+                const newVariable = this.duplicateVariable(ids[i], true, targetId);
+                copy[newVariable.id] = newVariable;
+            }
+            return copy;
+        }
         let allVarRefs;
         if (optBlocks) {
             allVarRefs = optBlocks.getAllVariableAndListReferences();

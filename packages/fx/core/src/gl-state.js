@@ -25,6 +25,33 @@ export function glShadow(gl){
     return s;
 }
 
+/*
+ * 当前绘制帧缓冲的颜色附件是不是浮点（光照的场景目标是 RGBA16F）。getFramebufferAttachmentParameter 是同步查询，
+ * 要等 GPU 进程，实测一次 0.5～4 毫秒：液体、水面每帧问一次，120 帧时就吃掉一大截。按帧缓冲对象记住答案；
+ * 任何人改附件（framebufferTexture2D / framebufferRenderbuffer / 删帧缓冲），或者重新分配纹理 / 渲染缓冲的存储
+ * （已经挂上去的纹理换格式，帧缓冲那边一个调用都没有）就整张作废，所以和每次都问一样准。没人动的帧里一次都不问。
+ */
+// 挂在上下文上（不是模块里的 WeakMap）：fx-core 打进了三个包，各包一份的话同一个上下文会被包三层
+const FLOAT_CACHE=Symbol.for('gandi.fx.framebufferFloat.v1');
+export function drawFramebufferIsFloat(gl,framebuffer=gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)){
+    if(!framebuffer)return false;
+    let entry=gl[FLOAT_CACHE];
+    if(!entry){
+        entry={map:new WeakMap()};Object.defineProperty(gl,FLOAT_CACHE,{value:entry});
+        const hook=name=>{const original=gl[name];if(typeof original!=='function')return;gl[name]=function(...args){entry.map=new WeakMap();return original.apply(this,args);};};
+        for(const name of ['framebufferTexture2D','framebufferRenderbuffer','framebufferTextureLayer','deleteFramebuffer','deleteTexture','deleteRenderbuffer',
+            'texImage2D','texStorage2D','texImage3D','texStorage3D','renderbufferStorage','renderbufferStorageMultisample','copyTexImage2D'])hook(name);
+        gl.canvas?.addEventListener?.('webglcontextlost',()=>{entry.map=new WeakMap();});
+    }
+    let value=entry.map.get(framebuffer);
+    if(value===undefined){
+        // 调用方给的必须是当前绑在 DRAW_FRAMEBUFFER 上的那个（两处调用都是刚读出来的）
+        value=gl.getFramebufferAttachmentParameter(gl.DRAW_FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE)===gl.FLOAT;
+        entry.map.set(framebuffer,value);
+    }
+    return value;
+}
+
 // Guard only the state the FX renderer can modify. Use a private VAO so host
 // vertex attribute pointers/divisors never need per-attribute readback.
 export function withGLState(gl,callback,scope){

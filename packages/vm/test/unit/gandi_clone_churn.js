@@ -182,6 +182,87 @@ test('边遍历 runtime.targets 边删克隆体，一个都不会跳过', t => {
     t.end();
 });
 
+test('删克隆体只记下来，读 runtime.targets 时一次换表：外面拿着的旧表不变，读到的新表和逐个换表一样', t => {
+    const {rt, original} = makeRuntime();
+    const clones = [];
+    for (let i = 0; i < 10; i++) {
+        const clone = original.makeClone();
+        rt.addTarget(clone);
+        clones.push(clone);
+    }
+    const held = rt.targets;
+    const heldCopy = held.slice();
+    rt.disposeTarget(clones[3]);
+    rt.disposeTarget(clones[0]);
+    rt.disposeTarget(clones[0]); // 删两次只算一次
+    t.ok(sameItems(held, heldCopy), '手里的旧表一项没动');
+    const expected = heldCopy.filter(c => c !== clones[3] && c !== clones[0]);
+    const now = rt.targets;
+    t.not(now, held, '换成了新表');
+    t.ok(sameItems(now, expected), '新表里没有删掉的，次序不变');
+    t.equal(rt.targets, now, '没有再删时不重复换表');
+    // 按 id、名字、drawable 找角色的热路径不读 targets，也得跳过删掉的
+    rt.disposeTarget(clones[5]);
+    t.not(rt.getTargetById(clones[5].id), clones[5], '按 id 找不到删掉的克隆体');
+    t.equal(rt.getTargetById(clones[6].id), clones[6], '没删的照样找得到');
+    t.equal(rt.getSpriteTargetByName(original.sprite.name), original, '按名字找到的是本体');
+    t.ok(sameItems(rt.targets, expected.filter(c => c !== clones[5])), '之后读到的表也对');
+    t.end();
+});
+
+test('整张换表（runtime.targets = …）之后，删除照常生效', t => {
+    const {rt, original} = makeRuntime();
+    const a = original.makeClone();
+    rt.addTarget(a);
+    const b = original.makeClone();
+    rt.addTarget(b);
+    rt.disposeTarget(a);
+    // 场景切换、移动角色次序都是这样整张赋值
+    rt.targets = rt.targets.slice().reverse();
+    t.ok(sameItems(rt.targets, [b, original]), '赋值后的表就是赋进去的那张');
+    rt.disposeTarget(b);
+    t.ok(sameItems(rt.targets, [original]), '赋值后再删也生效');
+    // 绕过 addTarget 直接塞进表里的，也删得掉
+    const c = original.makeClone();
+    rt.targets.push(c);
+    rt.disposeTarget(c);
+    t.ok(sameItems(rt.targets, [original]), '直接 push 进去的也删得掉');
+    t.end();
+});
+
+test('克隆体的槽模式变量和原来的做法逐项一样', t => {
+    const NumericVariables = require('../../src/compiler/numeric-variables');
+    const Variable = require('../../src/engine/variable');
+    const {rt, original} = makeRuntime();
+    const values = [0, 1.5, -3, '12', '-3.5', 'NaN'];
+    values.forEach((value, i) => {
+        const v = new Variable(`v${i}`, `v${i}`, Variable.SCALAR_TYPE, false, original.id);
+        v.value = value;
+        original.variables[v.id] = v;
+        if (value !== 'NaN') NumericVariables.promote(v, rt);
+    });
+    const clone = original.makeClone();
+    for (const id of Object.keys(original.variables)) {
+        const a = original.variables[id];
+        const b = clone.variables[id];
+        t.not(a, b, `${id} 是新实例`);
+        t.ok(b instanceof Variable, `${id} 还是 Variable`);
+        t.same(Object.keys(b), Object.keys(a), `${id} 字段和字段顺序一样`);
+        t.equal(b.value, a.value, `${id} 值一样（字符串原文保留）`);
+        t.equal(Boolean(b._slot), Boolean(a._slot), `${id} 槽模式一样`);
+        t.equal(b.targetId, clone.id, `${id} 归克隆体`);
+        if (b._slot) {
+            b.value = 7;
+            t.equal(b._slot.v, 7, `${id} 写进槽里`);
+            t.equal(a.value, values[Number(id.slice(1))], `${id} 本体的值不受影响`);
+            b.value = 'abc';
+            t.equal(b.value, 'abc', `${id} 写进非数字时退出槽模式，存原样`);
+            t.equal(b._slot, null, `${id} 退出槽模式`);
+        }
+    }
+    t.end();
+});
+
 test('删克隆体以后，执行序和克隆表保持原来的次序', t => {
     const {rt, original} = makeRuntime();
     const clones = [];

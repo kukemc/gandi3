@@ -62,6 +62,9 @@ export const markPlayerOnly = (): void => {
     playerOnly = true;
 };
 
+/** 是不是嵌在别人页面里的播放器（没有编辑器）。舞台缓冲的像素预算按它分档，见 vm/engine.ts。 */
+export const isPlayerOnly = (): boolean => playerOnly;
+
 /**
  * Whether a sprite can be picked up and moved by dragging it on the stage.
  *

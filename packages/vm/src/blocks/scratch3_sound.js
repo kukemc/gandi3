@@ -573,10 +573,20 @@ class Scratch3SoundBlocks {
     }
 
     _updateEffect (args, util, change) {
-        const effect = Cast.toString(args.EFFECT).toLowerCase();
-        const value = Cast.toNumber(args.VALUE);
+        this._updateEffectOf(util.target, Cast.toString(args.EFFECT).toLowerCase(), args.VALUE, change);
+    }
 
-        const soundState = this._getSoundState(util.target);
+    /**
+     * 「将音效设为 / 增加」的本体，解释器和编译产物共用这一份（编译器把这两块编成直接调它，
+     * 不再走兼容层：一块音效积木就能让整段脚本变成生成器、所在的自制积木不能内联）。
+     * @param {!Target} target 角色。
+     * @param {string} effect 已经转成小写的音效名。
+     * @param {*} rawValue 输入的原值，和兼容层交给积木的一样，这里按 Cast.toNumber 转。
+     * @param {boolean} change true 是「增加」，false 是「设为」。
+     */
+    _updateEffectOf (target, effect, rawValue, change) { // used by compiler
+        const value = Cast.toNumber(rawValue);
+        const soundState = this._getSoundState(target);
         if (!Object.prototype.hasOwnProperty.call(soundState.effects, effect)) return;
 
         if (change) {
@@ -589,7 +599,7 @@ class Scratch3SoundBlocks {
         const {min, max} = Scratch3SoundBlocks.LARGER_EFFECT_RANGE[effect];
         soundState.effects[effect] = MathUtil.clamp(soundState.effects[effect], min, max);
 
-        this._syncEffectsForTarget(util.target);
+        this._syncEffectsForTarget(target);
 
         // Requesting a redraw makes sure that "forever: change pitch by 1" still work but without
         // yielding unnecessarily in other cases
@@ -636,9 +646,31 @@ class Scratch3SoundBlocks {
     }
 
     _updateVolume (volume, util) {
+        this._applyVolume(util.target, volume);
+    }
+
+    /**
+     * 编译产物的「将音量设为 / 增加」（见 _updateEffectOf）。和 setVolume / changeVolume 逐条相同：
+     * 增加是 Cast.toNumber(输入) + target.volume，target.volume 不转换。
+     * @param {!Target} target 角色。
+     * @param {*} rawValue 输入的原值。
+     * @param {boolean} change true 是「增加」，false 是「设为」。
+     */
+    _setVolumeOf (target, rawValue, change) { // used by compiler
+        let volume = Cast.toNumber(rawValue);
+        if (change) volume = volume + target.volume;
+        this._applyVolume(target, volume);
+    }
+
+    /**
+     * 写音量：夹到 0–100，同步到声音效果链。
+     * @param {!Target} target 角色。
+     * @param {number} volume 新音量。
+     */
+    _applyVolume (target, volume) {
         volume = MathUtil.clamp(volume, 0, 100);
-        util.target.volume = volume;
-        this._syncEffectsForTarget(util.target);
+        target.volume = volume;
+        this._syncEffectsForTarget(target);
         this.runtime.requestRedraw();
     }
 

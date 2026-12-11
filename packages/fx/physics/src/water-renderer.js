@@ -7,7 +7,7 @@
 // 用户可以写一个 vec4 water(Water w) 接管颜色（见 SHELL_API）。编不过、上次把显卡搞丢过的代码退回默认的样子。
 import {getDrawBridge} from '@gandi-engine/fx-core/src/draw-bridge.js';
 import {watchContext} from '@gandi-engine/fx-core/src/context-state.js';
-import {createProgram, withGLState} from '@gandi-engine/fx-core/src/gl-state.js';
+import {createProgram, drawFramebufferIsFloat, withGLState} from '@gandi-engine/fx-core/src/gl-state.js';
 import {getImageResources} from '@gandi-engine/fx-core/src/image-resources.js';
 import {
     lintUserShader,
@@ -506,12 +506,7 @@ export class WaterRenderer {
                         const made = this.programFor(water),
                             u = made.u;
                         const floating =
-                            !!framebuffer &&
-                            gl.getFramebufferAttachmentParameter(
-                                gl.DRAW_FRAMEBUFFER,
-                                gl.COLOR_ATTACHMENT0,
-                                gl.FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE
-                            ) === gl.FLOAT;
+                            !!framebuffer && drawFramebufferIsFloat(gl, framebuffer);
                         const lighting = this.renderer.lighting,
                             lit = floating && lighting?.active ? lighting._spriteUniforms : null;
                         const unit = (index, texture, name) => {

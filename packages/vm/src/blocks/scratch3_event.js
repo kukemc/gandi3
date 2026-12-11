@@ -140,7 +140,7 @@ class Scratch3EventBlocks {
             // marked done but still in runtime.threads are still considered to
             // be waiting.
             const waiting = util.stackFrame.startedThreads
-                .some(thread => instance.runtime.threads.indexOf(thread) !== -1);
+                .some(thread => instance.runtime.hasThread(thread));
             if (waiting) {
                 // If all threads are waiting for the next tick or later yield
                 // for a tick as well. Otherwise yield until the next loop of

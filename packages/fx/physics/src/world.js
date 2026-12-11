@@ -452,9 +452,10 @@ export class PhysicsWorld {
      * `rebase: false` 是运行时改动（积木、脚本）：只改仿真，不动「初始状态」，位置速度这些
      * 瞬时量也不写进配置 —— 否则存作品时会把跑到一半的速度存进去。
      */
-    updateBody(id, patch, contours, {rebase = true} = {}) {
+    updateBody(id, patch, contours, {rebase = true, resolved = null, from = null} = {}) {
         const record = this.requireBody(id),
-            c = normalizeBody(merge(record.config, patch));
+            // 控制器已经按同一份底稿算好了就直接用（底稿对象没换才算数）
+            c = resolved && from === record.config ? resolved : normalizeBody(merge(record.config, patch));
         if (c.id !== id) throw Error('不能修改现有物体 ID');
         if (c.world !== this.id) throw Error('跨世界移动需要物理控制器处理');
         const moving = t => t === 'dynamic' || t === 'character',

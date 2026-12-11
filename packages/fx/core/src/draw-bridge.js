@@ -23,10 +23,15 @@ export function getDrawBridge(renderer){
         after(callback,priority=0){afterDraw.set(callback,priority);return ()=>afterDraw.delete(callback);},
         layout(callback){layouts.add(callback);return ()=>layouts.delete(callback);}
     };
+    // 「画完以后」按优先级排好的那一列：登记 / 撤销时作废，不在每帧里复制、排序一遍
+    let afterOrder=null;
+    const after=bridge.after;
+    bridge.after=(callback,priority=0)=>{afterOrder=null;const off=after(callback,priority);return ()=>{afterOrder=null;return off();};};
+    const afterList=()=>afterOrder||(afterOrder=[...afterDraw].sort((a,b)=>a[1]-b[1]).map(([callback])=>callback));
     renderer.draw=function(...args){
         for(const callback of beforeDraw)callback();bridge.depth++;
         const redraw=this.dirty||this.peDirty||this.layerManager?.needResort;
-        try{const result=originalDraw.apply(this,args);if(redraw)for(const [callback]of [...afterDraw].sort((a,b)=>a[1]-b[1]))callback();return result;}finally{bridge.depth--;}
+        try{const result=originalDraw.apply(this,args);if(redraw&&afterDraw.size){const list=afterList();for(let i=0;i<list.length;i++)list[i]();}return result;}finally{bridge.depth--;}
     };
     const manager=renderer.layerManager;
     if(manager&&typeof manager.getSortedDrawListAndUpdateSeparators==='function'&&typeof manager.refreshShaderSeparators==='function'&&replaceable(manager,'getSortedDrawListAndUpdateSeparators')&&replaceable(manager,'refreshShaderSeparators')){
@@ -38,16 +43,22 @@ export function getDrawBridge(renderer){
     if(bridge.interceptSupported)renderer._drawThese=function(drawables,mode,projection,opts={}){
         if(!entries.size)return original.call(this,drawables,mode,projection,opts);
         const start=Math.max(0,opts.startIndex??0),end=Math.min(drawables.length,opts.endIndex??drawables.length);
+        // 每段一份选项：同一次调用里所有原生段共用一个副本、只改起止下标（下面的调用都是同步的、不留引用）
+        let runOpts=null,customOpts=null;
         for(let cursor=start;cursor<end;){
             const custom=entries.has(drawables[cursor]),begin=cursor++;
             while(cursor<end&&entries.has(drawables[cursor])===custom)cursor++;
-            if(!custom){original.call(this,drawables,mode,projection,{...opts,startIndex:begin,endIndex:cursor});continue;}
+            if(!custom){
+                if(begin===start&&cursor===end){original.call(this,drawables,mode,projection,opts);break;}
+                runOpts||=Object.assign({},opts);runOpts.startIndex=begin;runOpts.endIndex=cursor;
+                original.call(this,drawables,mode,projection,runOpts);continue;
+            }
             // Unknown offscreen passes intentionally omit proxies.
             const pass=opts.fxPass||(bridge.depth&&mode==='default'&&drawables===this._drawList&&!opts.extraUniforms&&!opts.filter?'color':null);
             if(!pass)continue;
             this._doExitDrawRegion?.();
             withGLState(this._gl,scope=>{
-                const options={...opts,fxGLState:scope};
+                const options=customOpts||=Object.assign({},opts);options.fxGLState=scope;
                 for(let i=begin;i<cursor;i++){
                     const id=drawables[i];if(opts.filter&&!opts.filter(id))continue;
                     if(!this._allDrawables[id]?.getVisible()&&!opts.ignoreVisibility)continue;

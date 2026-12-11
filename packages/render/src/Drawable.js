@@ -342,7 +342,14 @@ class Drawable {
         //
         // 代次必须是每个 drawable 各一份：剪影是按皮肤共享的（800 个克隆体一张），
         // 把状态挂在共享对象上，一个克隆体动一下就会污染其余 799 个。
-        this._collisionGen = 1;
+        //
+        // 代次本身存在 `_cgen`，`_collisionGen` 是取值器 / 设值器：每一次 `++` 顺手告诉渲染器的空间网格
+        // 「这个 drawable 的包围盒可能变了」（见 SpatialGrid）。网格没建时只多一次属性读取。
+        this._cgen = 1;
+        /** 在空间网格里的条目；不在网格里是 null。见 SpatialGrid。 */
+        this._sgEntry = null;
+        /** 已经在空间网格的脏表里了，同一轮不用再记。 */
+        this._sgQueued = false;
         /** 上一次算出来的取整包围盒，以及算它时的代次。@type {?Rectangle} */
         this._collisionBounds = null;
         this._collisionBoundsGen = 0;
@@ -441,6 +448,22 @@ class Drawable {
         this._boundsDirty = true;
         // 位置 / 方向 / 缩放 / 皮肤内容一变，包围盒和碰撞答案都不作数了。
         this._collisionGen++;
+    }
+
+    /**
+     * 碰撞代次（见构造函数里「碰撞检测的代次与缓存」）。读写照旧，`_collisionGen++` 照旧可用。
+     * @type {number}
+     */
+    get _collisionGen () {
+        return this._cgen;
+    }
+
+    set _collisionGen (gen) {
+        this._cgen = gen;
+        // 包围盒可能变了：记进空间网格的脏表，下一次问句之前重新落格。同一轮只记一次。
+        if (this._sgQueued) return;
+        const grid = this._renderer._spatialGrid;
+        if (grid) grid.markDirty(this);
     }
 
     /**

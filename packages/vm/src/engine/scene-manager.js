@@ -971,7 +971,7 @@ class SceneManager {
         }
         // 装完了（清标记的回调可能还排在微任务里）
         pending.waitingLoad = false;
-        const alive = pending.leaveThreads.some(thread => runtime.threads.indexOf(thread) !== -1 && !thread.isKilled);
+        const alive = pending.leaveThreads.some(thread => runtime.hasThread(thread) && !thread.isKilled);
         if (alive && runtime.projectMSecs - pending.startedAt <= LEAVE_TIMEOUT_MS) return;
         this._pending = null;
         this._performSwitch(pending.sceneId, pending.source);

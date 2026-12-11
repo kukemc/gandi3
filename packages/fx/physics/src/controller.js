@@ -1055,10 +1055,12 @@ export class PhysicsController {
         const shapesChanged = Object.hasOwn(patch, 'shapes'),
             revision = shapesChanged ? (entry.shapeRevision = (entry.shapeRevision || 0) + 1) : null;
         const signature = shapesChanged ? this.cache.signature(config, entry.target) : null;
+        // 「设速度」每帧每个物体都来：同步提交时底稿没换，就别把整份配置再 merge + 规整一遍（结果一样）
+        const base = entry.record.config;
         const commit = contours => {
             if (this.objects.get(id) !== entry) throw Error('物理对象已删除');
             if (shapesChanged && revision !== entry.shapeRevision) return entry;
-            const current = normalizeBody(merge(entry.record.config, patch)),
+            const current = entry.record.config === base ? config : normalizeBody(merge(entry.record.config, patch)),
                 world = this.world(current.world);
             if (world !== entry.world) {
                 const motion = entry.world.motion(id),
@@ -1079,7 +1081,7 @@ export class PhysicsController {
                 this.scripts.moveBody(entry.world, entry.record, world, next);
                 entry.world = world;
                 entry.record = next;
-            } else entry.record = world.updateBody(id, patch, contours, {rebase});
+            } else entry.record = world.updateBody(id, patch, contours, {rebase, resolved: current, from: entry.record.config});
             this.syncRotationStyle(entry);
             this.syncTargetCamera(entry);
             if (shapesChanged) {

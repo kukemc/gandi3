@@ -7,6 +7,21 @@ const {uniqueNameFor} = require('../util/folder-tree');
 const StageLayering = require('../engine/stage-layering');
 const Frames = require('../engine/frame');
 const {indexOfFromEnds, removeAt} = require('../util/ordered-array');
+const {bumpNameEpoch} = require('../engine/target-lookup');
+
+/** Sprite#name 的取值器（各实例共用这一份描述）。 */
+const NAME_DESCRIPTOR = {
+    get () {
+        return this._name;
+    },
+    set (name) {
+        if (name === this._name) return;
+        this._name = name;
+        bumpNameEpoch();
+    },
+    enumerable: true,
+    configurable: true
+};
 
 class Sprite {
     /**
@@ -71,9 +86,15 @@ class Sprite {
         this.frames = frames;
         /**
          * Human-readable name for this sprite (and all clones).
+         *
+         * 做成取值器是为了按名字找角色的缓存（engine/target-lookup.js）：改名的地方很多（场景复制 / 移动、
+         * 改名、编辑器的智能体直接写），有的还在 VM 外面，只有在这里拦一下才不会漏。做成实例上可枚举的
+         * （和 runtime.targets 一样），`Object.keys`、`JSON.stringify`、`hasOwnProperty('name')` 看到的和原来一样；
+         * 背后的字段不可枚举。Sprite 只在加角色时建，每个实例一次 defineProperty 不要紧。
          * @type {string}
          */
-        this.name = '';
+        Object.defineProperty(this, '_name', {value: '', writable: true, enumerable: false, configurable: true});
+        Object.defineProperty(this, 'name', NAME_DESCRIPTOR);
         /**
          * 这个角色出现在哪些场景里：'*' = 全部场景，Set.<sceneId> = 只在这些场景，
          * null = 没有名单，只在它所属的那个场景里（默认，今天的行为）。

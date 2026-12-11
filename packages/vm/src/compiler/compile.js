@@ -1,6 +1,7 @@
 const {IRGenerator} = require('./irgen');
 const JSGenerator = require('./jsgen');
 const NumericVariables = require('./numeric-variables');
+const EdgePredicate = require('./edge-predicate');
 
 /**
  * @param {object} thread The thread whose script is compiled.
@@ -90,7 +91,9 @@ const compile = (thread, sources = null) => {
     return {
         startingFunction: entry,
         procedures,
-        executableHat: ir.entry.executableHat
+        executableHat: ir.entry.executableHat,
+        // 边沿 hat 的条件单独编成普通函数，运行时不建线程就能轮询（见 edge-predicate.js）
+        edgePredicate: ir.entry.executableHat ? EdgePredicate.build(ir, target) : null
     };
 };
 

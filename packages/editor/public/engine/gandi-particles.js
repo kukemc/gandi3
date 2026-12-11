@@ -1,4 +1,4 @@
-globalThis.__GANDI_ENGINE_BUILD__ = '2026-12-01T23:11:42.735Z';
+globalThis.__GANDI_ENGINE_BUILD__ = '2026-12-10T02:20:59.860Z';
 (() => {
   // core/src/registry.js
   var REGISTRY_KEY = Symbol.for("gandi.fx.v1");
@@ -8292,6 +8292,7 @@ globalThis.__GANDI_ENGINE_BUILD__ = '2026-12-01T23:11:42.735Z';
     gl.canvas?.addEventListener?.("webglcontextlost", () => shadows.delete(gl), { once: true });
     return s;
   }
+  var FLOAT_CACHE = Symbol.for("gandi.fx.framebufferFloat.v1");
   function withGLState(gl, callback, scope) {
     if (scope?.gl === gl && scope.active && typeof scope.restore === "function") {
       try {
@@ -11053,13 +11054,27 @@ globalThis.__GANDI_ENGINE_BUILD__ = '2026-12-01T23:11:42.735Z';
         return () => layouts.delete(callback);
       }
     };
+    let afterOrder = null;
+    const after = bridge.after;
+    bridge.after = (callback, priority = 0) => {
+      afterOrder = null;
+      const off = after(callback, priority);
+      return () => {
+        afterOrder = null;
+        return off();
+      };
+    };
+    const afterList = () => afterOrder || (afterOrder = [...afterDraw].sort((a, b) => a[1] - b[1]).map(([callback]) => callback));
     renderer.draw = function(...args) {
       for (const callback of beforeDraw) callback();
       bridge.depth++;
       const redraw = this.dirty || this.peDirty || this.layerManager?.needResort;
       try {
         const result = originalDraw.apply(this, args);
-        if (redraw) for (const [callback] of [...afterDraw].sort((a, b) => a[1] - b[1])) callback();
+        if (redraw && afterDraw.size) {
+          const list = afterList();
+          for (let i = 0; i < list.length; i++) list[i]();
+        }
         return result;
       } finally {
         bridge.depth--;
@@ -11083,18 +11098,27 @@ globalThis.__GANDI_ENGINE_BUILD__ = '2026-12-01T23:11:42.735Z';
     if (bridge.interceptSupported) renderer._drawThese = function(drawables, mode, projection, opts = {}) {
       if (!entries.size) return original.call(this, drawables, mode, projection, opts);
       const start = Math.max(0, opts.startIndex ?? 0), end = Math.min(drawables.length, opts.endIndex ?? drawables.length);
+      let runOpts = null, customOpts = null;
       for (let cursor = start; cursor < end; ) {
         const custom = entries.has(drawables[cursor]), begin = cursor++;
         while (cursor < end && entries.has(drawables[cursor]) === custom) cursor++;
         if (!custom) {
-          original.call(this, drawables, mode, projection, { ...opts, startIndex: begin, endIndex: cursor });
+          if (begin === start && cursor === end) {
+            original.call(this, drawables, mode, projection, opts);
+            break;
+          }
+          runOpts ||= Object.assign({}, opts);
+          runOpts.startIndex = begin;
+          runOpts.endIndex = cursor;
+          original.call(this, drawables, mode, projection, runOpts);
           continue;
         }
         const pass = opts.fxPass || (bridge.depth && mode === "default" && drawables === this._drawList && !opts.extraUniforms && !opts.filter ? "color" : null);
         if (!pass) continue;
         this._doExitDrawRegion?.();
         withGLState(this._gl, (scope) => {
-          const options = { ...opts, fxGLState: scope };
+          const options = customOpts ||= Object.assign({}, opts);
+          options.fxGLState = scope;
           for (let i = begin; i < cursor; i++) {
             const id = drawables[i];
             if (opts.filter && !opts.filter(id)) continue;
@@ -13873,6 +13897,11 @@ function onUpdate(p, ctx) {
   var TOUCH_POINT = new Float32Array(3);
   var TOUCH_CELL = 32;
   var touchKey = (x, y) => (x + 32768 & 65535) * 65536 + (y + 32768 & 65535);
+  var drawIndexOf = (r, id) => {
+    if (typeof r.getDrawableOrder !== "function" || typeof r._offstageOf !== "function") return r._drawList.indexOf(id);
+    if (r._offstageOf(id) !== null) return -1;
+    return r.getDrawableOrder(id);
+  };
   var merge = (base, patch) => {
     const out = copy(base);
     for (const [key, value] of Object.entries(patch || {})) {
@@ -15568,7 +15597,7 @@ function onUpdate(p, ctx) {
       const result = [], r = this.runtime.renderer, separator = r.layerManager?.shaderSeparators?.[0]?.[2] ?? Infinity;
       for (const e of this.emitters.values()) {
         const c = e.config, entry = this.renderer.entries.get(c.id);
-        if (c.lighting.mode !== "area" || c.lighting.illuminate <= 0 || !entry || e.prewarming || e.hidden || c.order.mode === "overlay" || !this.screenOpticsSupported(e) || !e.pool.count && !e.trailPoints.length || r._drawList.indexOf(entry.drawableID) >= separator) continue;
+        if (c.lighting.mode !== "area" || c.lighting.illuminate <= 0 || !entry || e.prewarming || e.hidden || c.order.mode === "overlay" || !this.screenOpticsSupported(e) || !e.pool.count && !e.trailPoints.length || drawIndexOf(r, entry.drawableID) >= separator) continue;
         this.renderer.prepare(entry);
         this.renderer.configureResources(entry);
         const texture = this.renderer.textureFor(entry);
@@ -15655,7 +15684,7 @@ function onUpdate(p, ctx) {
       const result = [], r = this.runtime.renderer, separator = r.layerManager?.shaderSeparators?.[0]?.[2] ?? Infinity;
       for (const e of this.emitters.values()) {
         const c = e.config, entry = this.renderer.entries.get(c.id);
-        if (!entry || e.prewarming || e.hidden || !this.screenOpticsSupported(e) || usesScreenCoordinates(e) && !screenWorldMatrix(r) || c.order.mode === "overlay" || !e.pool.count && !e.trailPoints.length || r._drawList.indexOf(entry.drawableID) >= separator) continue;
+        if (!entry || e.prewarming || e.hidden || !this.screenOpticsSupported(e) || usesScreenCoordinates(e) && !screenWorldMatrix(r) || c.order.mode === "overlay" || !e.pool.count && !e.trailPoints.length || drawIndexOf(r, entry.drawableID) >= separator) continue;
         const target = e.surfaceTarget ||= { id: `particles:${c.id}`, isStage: false, isOriginal: true, visible: true, drawableID: entry.drawableID, effects: {}, sprite: { name: c.name }, getName: () => e.config.name };
         this.regions.refresh(e);
         target.currentCostume = `${e.revision}:${e.regionRevision || 0}:${e.pose.x}:${e.pose.y}:${e.pose.angle}:${this.renderer.textureFor(entry).revision}:${usesScreenCoordinates(e) ? cameraSignature(r) : ""}`;

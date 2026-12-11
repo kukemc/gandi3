@@ -65,7 +65,14 @@ class Entry {
         this.cy0 = 0;
         this.cx1 = 0;
         this.cy1 = 0;
+        /**
+         * 反向索引：入格时第 k 个格子里，自己在那个桶的第几位。离开格子时按它直接定位，不用 indexOf。
+         * @type {Array<number>}
+         */
+        this.pos = [];
         this.inLarge = false;
+        /** 在「大件」表里的下标；不在是 -1。 */
+        this.largeAt = -1;
         this.dirty = true;
         this.queued = true;
         this.stamp = 0;
@@ -84,6 +91,8 @@ class SpriteRec {
         /** 克隆体表变过没有；变过就重新登记一遍。 */
         this.stale = true;
         this.buckets = null;
+        /** 和 buckets 一一对应：桶里每个条目是它自己的第几个格子（反向索引的另一半）。 */
+        this.bucketK = null;
         this.large = [];
         /** 走不了快路径的克隆体数；为 0 时连数组都不用建。 */
         this.slowCount = 0;
@@ -393,10 +402,12 @@ class CollisionIndex {
         this.minY = -h / 2;
         for (const rec of this.recs.values()) {
             rec.buckets = null;
+            rec.bucketK = null;
             rec.large.length = 0;
             for (const e of rec.entries.values()) {
                 e.cx0 = -1;
                 e.inLarge = false;
+                e.largeAt = -1;
                 if (!e.queued) {
                     e.dirty = true;
                     e.queued = true;
@@ -413,29 +424,52 @@ class CollisionIndex {
      */
     unbucket (e) {
         const rec = e.rec;
-        if (e.inLarge) {
-            const at = rec.large.indexOf(e);
-            if (at >= 0) rec.large.splice(at, 1);
-            e.inLarge = false;
-        }
+        if (e.inLarge) this.unlarge(e);
         if (e.cx0 < 0 || rec.buckets === null) {
             e.cx0 = -1;
             return;
         }
+        // 交换删除：拿桶里最后一个补到自己的位置，并改它的反向索引。桶里的顺序对答案没有影响。
+        // 原来每个格子一次 indexOf，克隆体挤在同一格里时是 O(桶长)。
+        const pos = e.pos;
+        let k = 0;
         for (let cy = e.cy0; cy <= e.cy1; cy++) {
             const row = cy * this.cols;
             for (let cx = e.cx0; cx <= e.cx1; cx++) {
                 const bucket = rec.buckets[row + cx];
-                if (bucket === undefined) continue;
-                const at = bucket.indexOf(e);
-                // 交换删除：桶里的顺序对答案没有影响
-                if (at >= 0) {
-                    bucket[at] = bucket[bucket.length - 1];
-                    bucket.pop();
+                const ks = rec.bucketK[row + cx];
+                const at = pos[k];
+                const last = bucket.length - 1;
+                if (at !== last) {
+                    const moved = bucket[last];
+                    const movedK = ks[last];
+                    bucket[at] = moved;
+                    ks[at] = movedK;
+                    moved.pos[movedK] = at;
                 }
+                bucket.pop();
+                ks.pop();
+                k++;
             }
         }
         e.cx0 = -1;
+    }
+
+    /**
+     * 从「大件」表里摘掉（交换删除，同上）。
+     * @param {Entry} e 条目。
+     * @returns {void}
+     */
+    unlarge (e) {
+        const large = e.rec.large;
+        const at = e.largeAt;
+        const last = large.pop();
+        if (last !== e) {
+            large[at] = last;
+            last.largeAt = at;
+        }
+        e.largeAt = -1;
+        e.inLarge = false;
     }
 
     /**
@@ -465,27 +499,34 @@ class CollisionIndex {
         if (span > MAX_CELLS) {
             if (e.cx0 >= 0) this.unbucket(e);
             if (!e.inLarge) {
+                e.largeAt = rec.large.length;
                 rec.large.push(e);
                 e.inLarge = true;
             }
             return;
         }
-        if (e.inLarge) {
-            const at = rec.large.indexOf(e);
-            if (at >= 0) rec.large.splice(at, 1);
-            e.inLarge = false;
-        }
+        if (e.inLarge) this.unlarge(e);
         if (e.cx0 === cx0 && e.cy0 === cy0 && e.cx1 === cx1 && e.cy1 === cy1) return;
         if (e.cx0 >= 0) this.unbucket(e);
-        if (rec.buckets === null) rec.buckets = new Array(cols * rows);
+        if (rec.buckets === null) {
+            rec.buckets = new Array(cols * rows);
+            rec.bucketK = new Array(cols * rows);
+        }
+        const pos = e.pos;
+        let k = 0;
         for (let cy = cy0; cy <= cy1; cy++) {
             const row = cy * cols;
             for (let cx = cx0; cx <= cx1; cx++) {
                 const at = row + cx;
                 const bucket = rec.buckets[at] || (rec.buckets[at] = []);
+                const ks = rec.bucketK[at] || (rec.bucketK[at] = []);
+                pos[k] = bucket.length;
                 bucket.push(e);
+                ks.push(k);
+                k++;
             }
         }
+        pos.length = k;
         e.cx0 = cx0;
         e.cy0 = cy0;
         e.cx1 = cx1;

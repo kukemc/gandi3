@@ -53,6 +53,7 @@ const uid = require('../util/uid');
 const Color = require('../util/color');
 const SceneManager = require('./scene-manager');
 const SceneViews = require('./scene-view');
+const {TargetLookup} = require('./target-lookup');
 
 const defaultBlockPackages = {
     scratch3_control: require('../blocks/scratch3_control'),
@@ -78,7 +79,7 @@ const preciseNow = (typeof performance !== 'undefined' && performance && typeof 
     () => Date.now();
 const {loadCostume} = require('../import/load-costume');
 const FrameLoop = require('./tw-frame-loop');
-const {indexOfFromEnds, removeAt} = require('../util/ordered-array');
+const {indexOfFromEnds, removeAt, insertAt} = require('../util/ordered-array');
 const AsyncProcedure = require('./async-procedure');
 
 // 延迟装载队列按帧步进；Node 下没有 requestAnimationFrame，用 setTimeout 垫。
@@ -377,10 +378,58 @@ class Runtime extends EventEmitter {
         super();
 
         /**
-         * Target management and storage.
+         * 删掉了、还没从 `_targets` 里挪走的 target。见 `targets`。
+         * @type {Set<!Target>}
+         */
+        this._deadTargets = new Set();
+
+        /**
+         * `targets` 背后的数组，可能还夹着 `_deadTargets` 里的。只有按 id / 名字找角色这几个热路径直接读它
+         * （跳过死的）：一帧里克隆体边删、别的脚本边按名字找角色（碰到、距离）时，每读一次 `targets`
+         * 就换一次表，又退回每删一个复制一遍。别的地方一律读 `targets`。
          * @type {Array.<!Target>}
          */
-        this.targets = [];
+        this._targets = [];
+
+        /**
+         * `_targets` 里活着的那些，给 disposeTarget 判「在不在表里」用。整张换表（`targets = …`）时重建。
+         * @type {Set<!Target>}
+         */
+        this._targetSet = new Set();
+
+        /**
+         * 按 id / drawable / 名字找角色的缓存，见 `_targetLookup`。null 是还没建或作废了。
+         * @type {?object}
+         */
+        this._lookup = null;
+
+        /**
+         * Target management and storage.
+         *
+         * 删克隆体原来每删一个就复制一遍整张表（不能原地删：社区扩展常拿着这张表边遍历边删克隆体，
+         * 原地删会跳过下一个），场上五千个、一帧删一百个就是五十万次搬动。现在删的时候只记进
+         * `_deadTargets`，下一次有人读 `targets` 时一次滤掉、换成新数组 —— 一帧删多少个都只复制一遍。
+         * 读到的永远是不含死角色的新表，手里拿着的旧表照旧不变，和原来逐个换表时看到的一模一样。
+         *
+         * 做成实例上的可枚举取值器（不是原型上的）：`Object.keys(runtime)`、`hasOwnProperty('targets')`
+         * 这类外面的写法看到的和原来一样。
+         * @type {Array.<!Target>}
+         */
+        Object.defineProperty(this, 'targets', {
+            get () {
+                if (this._deadTargets.size !== 0) this._compactTargets();
+                return this._targets;
+            },
+            set (list) {
+                this._targets = list;
+                this._deadTargets.clear();
+                this._targetSet = new Set(list);
+                // 整张换表可能把别的 target 排到缓存里那几个前面
+                this._lookup = null;
+            },
+            enumerable: true,
+            configurable: true
+        });
 
         /**
          * 形状碰撞索引。作品里一个角色都没带装配数据时永远是 null —— 纯像素的作品一步
@@ -434,6 +483,24 @@ class Runtime extends EventEmitter {
          */
         this._listedCount = 0;
         this._threadListEpoch = 0;
+
+        /**
+         * 线程下标（Thread._ti）可信时的线程表和它的长度，见 _syncThreadIndex。
+         * 「广播并等待」每 tick 问每个接收者「还在表里吗」，原来是 threads.indexOf，接收者刚 push、
+         * 排在表尾，几千条线程时每问一次就扫满整张表。
+         * @type {?Array<Thread>}
+         */
+        this._tiThreads = this.threads;
+        this._tiLength = 0;
+
+        /**
+         * 边沿 hat 轮询（_pollEdgeHats）用的：这一帧求了几次条件、按顺序记下的 (角色, 脚本) 两张复用的表、
+         * 求条件时借用的探针线程（不进线程表）。
+         */
+        this._edgePolls = 0;
+        this._edgePairTargets = [];
+        this._edgePairScripts = [];
+        this._edgeProbe = null;
 
         /**
          * 这一帧可能要发光的线程（目标是编辑中或被盯着的角色），sequencer.stepThreads 第一遍顺手收的。
@@ -2866,6 +2933,77 @@ class Runtime extends EventEmitter {
     }
 
     /**
+     * 线程表还是不是「每一项的 _ti 都等于它的下标」。运行时自己动表的地方（_pushThread、_restartThread、
+     * 两处压缩、stopAll）都维护这一条，并记下表和长度；外面直接 push / splice / 整张换表时长度或表对不上，
+     * 下一次问的时候整张重记一遍（O(N) 一次）再接着信。外面原地改某一格、排序这种长度不变的改法认不出来，
+     * 语料和编辑器里都没有这种写法。
+     * 对不上就整张重记。之后表里每一项的 _ti 都等于它的下标。
+     * @private
+     */
+    _syncThreadIndex () {
+        const threads = this.threads;
+        if (threads === this._tiThreads && threads.length === this._tiLength) return;
+        for (let i = 0; i < threads.length; i++) threads[i]._ti = i;
+        this._tiThreads = threads;
+        this._tiLength = threads.length;
+    }
+
+    /**
+     * 线程表原地压缩完（sequencer / removeKilledThreads）：留下的那些已经写过新下标，这里只记长度。
+     * 压缩前表就不可信的话保持不可信，下次问的时候整张重记。
+     * @param {number} oldLength 压缩前的长度。
+     * @private
+     */
+    _noteThreadsCompacted (oldLength) {
+        if (this.threads === this._tiThreads && this._tiLength === oldLength) this._tiLength = this.threads.length;
+    }
+
+    /**
+     * 线程在不在 runtime.threads 里（= 原来的 `threads.indexOf(thread) !== -1`），O(1)。
+     * 「已经 DONE、还没压缩掉的线程仍算在表里」「被重启替换掉的旧线程不算」两条老语义照旧，
+     * 因为判据就是数组成员关系本身。
+     * @param {?Thread} thread 线程。
+     * @returns {boolean} 在表里。
+     */
+    hasThread (thread) {
+        return thread !== null && typeof thread === 'object' && this._threadIndex(thread) !== -1;
+    }
+
+    /**
+     * 同上，返回下标（不在表里是 -1）。
+     * @param {Thread} thread 线程。
+     * @returns {number} 下标。
+     * @private
+     */
+    _threadIndex (thread) {
+        const threads = this.threads;
+        const i = thread._ti;
+        if (i >= 0 && threads[i] === thread) return i;
+        // 表可信时表里每一项的 _ti 都等于它的下标，对不上就一定不在表里。外面直接 push 进来的线程
+        // 让长度对不上，这里会整张重记一遍，它也就有了下标。
+        this._syncThreadIndex();
+        const j = thread._ti;
+        if (j >= 0 && threads[j] === thread) return j;
+        // -1：运行时亲手拿掉的（压缩、重启替换、停止全部），之后也没人放回来（放回来长度会变，上面就重记了）
+        if (j === -1) return -1;
+        // 其余（外面自己 new 出来原地换进某一格的、被外面 splice 掉又塞回别处的）：老老实实找
+        return threads.indexOf(thread);
+    }
+
+    /**
+     * 往线程表末尾加一条，顺手记下标。
+     * @param {Thread} thread 线程。
+     * @private
+     */
+    _appendThread (thread) {
+        const threads = this.threads;
+        const trusted = threads === this._tiThreads && threads.length === this._tiLength;
+        thread._ti = threads.length;
+        threads.push(thread);
+        if (trusted) this._tiLength = threads.length;
+    }
+
+    /**
      * threadMap.set(thread.getId(), thread).
      * @param {Thread} thread The thread.
      */
@@ -2941,12 +3079,14 @@ class Runtime extends EventEmitter {
         }
 
         thread.initStack(id);
-        this.threads.push(thread);
+        this._appendThread(thread);
         this._listThread(thread);
         this._threadsVersion++;
         if (!thread.stackClick && !thread.updateMonitor) {
             this._setLiveThread(thread);
         }
+        // 边沿 hat 的条件已经在线程外求过（_startEdgeHats），编译产物的 hat.edge 不再求一遍
+        if (opts && opts.edgePrefired) thread.edgePrefired = true;
 
         // tw: compile new threads. Do not attempt to compile monitor threads.
         // noCompile：异步自制积木的线程由调用方自己装上过程函数（engine/async-procedure.js）
@@ -2991,7 +3131,8 @@ class Runtime extends EventEmitter {
             newThread.hatParam = thread.hatParam;
         }
         newThread.initStack(thread.topBlock);
-        const i = this.threads.indexOf(thread);
+        // 原来是 threads.indexOf：一帧给一千个还在跑的接收者重发广播，每个都要扫一遍整张表
+        const i = this._threadIndex(thread);
         // tw: when a thread is restarted, we have to check whether the previous script was attempted to be compiled.
         if (thread.triedToCompile && this.compilerOptions.enabled) {
             // 与 _pushThread 同理（场景上下文由 tryCompile 自己套）。
@@ -3003,12 +3144,14 @@ class Runtime extends EventEmitter {
         }
         if (i > -1) {
             this.threads[i] = newThread;
+            newThread._ti = i;
+            thread._ti = -1;
             this._unlistThread(thread);
             this._listThread(newThread);
             this._threadsVersion++;
             return newThread;
         }
-        this.threads.push(thread);
+        this._appendThread(thread);
         this._listThread(thread);
         this._threadsVersion++;
         return thread;
@@ -3077,7 +3220,7 @@ class Runtime extends EventEmitter {
             (
                 thread.stack.length > 0 &&
                 thread.status !== Thread.STATUS_DONE) &&
-            this.threads.indexOf(thread) > -1);
+            this.hasThread(thread));
     }
 
     /**
@@ -3331,25 +3474,9 @@ class Runtime extends EventEmitter {
                 if (existingThread && existingThread.status !== Thread.STATUS_DONE) {
                     return;
                 }
-            } else {
-                // Extension hats may run several threads per script, up to hatsConcurrency, so the
-                // live ones have to be counted.
-                let sameHatThreadCount = 0;
-                for (let j = 0; j < startingThreadListLength; j++) {
-                    if (this.threads[j].target === target &&
-                        this.threads[j].topBlock === topBlockId &&
-                        // stack click threads and hat threads can coexist
-                        !this.threads[j].stackClick &&
-                        this.threads[j].status !== Thread.STATUS_DONE) {
-                        // count same thread when it's not original hats blocks
-                        sameHatThreadCount++;
-                        if (this.runtimeOptions.hatsConcurrency <= sameHatThreadCount) {
-                            // Concurrency thread count is max
-                            return;
-                        }
-
-                    }
-                }
+            } else if (this._hatAtCapacity(target, topBlockId, startingThreadListLength)) {
+                // Extension hats may run several threads per script, up to hatsConcurrency.
+                return;
             }
 
             let opt = null;
@@ -3393,6 +3520,204 @@ class Runtime extends EventEmitter {
         }
         return newThreads;
 
+    }
+
+    /**
+     * 扩展 hat（以及 looks_ 这类不是 event_ / control_ 开头的 hat）同一个脚本在同一个角色上已经有
+     * hatsConcurrency 条没结束的线程了吗。只数这次 startHats 开始之前就在表里的（下标 < startingLength），
+     * 不数点击出来的。
+     *
+     * 原来每个 (角色, 脚本) 都把整张线程表扫一遍：没有活线程时要扫完才知道，两千个克隆体各挂一顶默认
+     * 边沿触发的扩展 hat、背景两千条线程，每帧就是四百万次比较。现在走这个角色自己的线程名单
+     * （Target._threads，_listThread 维护）；登记数对不上（有人绕过 _pushThread 改了线程表）就退回逐条扫。
+     * @param {Target} target 角色。
+     * @param {string} topBlockId 脚本顶块。
+     * @param {number} startingLength 这次 startHats 开始时线程表的长度。
+     * @returns {boolean} 满了。
+     * @private
+     */
+    _hatAtCapacity (target, topBlockId, startingLength) {
+        const limit = this.runtimeOptions.hatsConcurrency;
+        const threads = this.threads;
+        let count = 0;
+        if (this._listedCount === threads.length && target !== null && typeof target === 'object') {
+            const list = target._threads;
+            if (!list || target._threadsEpoch !== this._threadListEpoch) return false;
+            for (let i = 0; i < list.length; i++) {
+                const t = list[i];
+                // stack click threads and hat threads can coexist
+                if (!t.listed || t.topBlock !== topBlockId || t.stackClick || t.status === Thread.STATUS_DONE) continue;
+                // 这次调用里刚建的不算（原来只扫到 startingLength 为止）
+                const index = this._threadIndex(t);
+                if (index === -1 || index >= startingLength) continue;
+                if (limit <= ++count) return true;
+            }
+            return false;
+        }
+        for (let j = 0; j < startingLength; j++) {
+            const t = threads[j];
+            if (t.target === target && t.topBlock === topBlockId && !t.stackClick && t.status !== Thread.STATUS_DONE) {
+                if (limit <= ++count) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 每帧轮询一种边沿 hat（_step 调）。和 startHats(opcode) 逐项一致，只是不给每个 (角色, 脚本) 建线程：
+     *
+     * 1. 先照 startHats 的规矩（倒序走 executableTargets、跳过暂停的场景、有活线程 / 并发满了就跳过）
+     *    把要求值的 (角色, 脚本) 按顺序记下来 —— 这一步和原来建线程那一步看到的是同一张表。
+     * 2. 再按同一个顺序逐个求值：编译器给了这段脚本的「纯条件」函数（compiler/edge-predicate.js）
+     *    就在一条复用的探针线程上直接调它，更新边沿旧值，触发了才建线程（带 edgePrefired，编译产物的
+     *    hat.edge 见到它就不再求一遍）；没有条件函数的（还没编译过、条件会让出、编译失败）就当场照老路
+     *    建线程、跑 hat。求值的先后、线程在表里的先后都和原来一样。
+     *
+     * 下面这些情况整个交回 startHats：编译器关着、startHats 被人换掉了（编辑器的广播计数、物理软体会包它）、
+     * 这种 hat 要重启已有线程、或者轮询开关关着（Runtime.edgeHatPolling）。
+     *
+     * 和原来唯一可见的差别：没触发的那些不再有一条「已经结束的线程」出现在这一帧的 doneThreads 里
+     * （_lastStepDoneThreads、探针的 hat 计数）。「作品在运行」（绿旗亮着）原来正是靠它们，
+     * 这里用 _edgePolls 补上，见 _step。
+     * @param {string} opcode 边沿 hat 的 opcode。
+     * @private
+     */
+    _pollEdgeHats (opcode) {
+        const hatMeta = this._hats[opcode];
+        if (!Runtime.edgeHatPolling || !this.compilerOptions.enabled || this.startHats !== ORIGINAL_START_HATS ||
+            hatMeta.restartExistingThreads) {
+            this.startHats(opcode);
+            return;
+        }
+        const singleThreadPerHat = opcode.startsWith('event_') || opcode.startsWith('control_');
+        const startingLength = this.threads.length;
+        const targets = this.executableTargets;
+        const paused = this.scenes ? this.scenes.pausedSceneIds() : null;
+        const pairTargets = this._edgePairTargets;
+        const pairScripts = this._edgePairScripts;
+        let pairs = 0;
+        let lastBlocks = null;
+        let lastScripts = null;
+        for (let t = targets.length - 1; t >= 0; t--) {
+            const target = targets[t];
+            if (paused !== null && paused.has(target.sceneId)) continue;
+            const blocks = target.blocks;
+            let scripts;
+            if (blocks === lastBlocks) {
+                scripts = lastScripts;
+            } else {
+                scripts = BlocksRuntimeCache.getScripts(blocks, opcode);
+                lastBlocks = blocks;
+                lastScripts = scripts;
+            }
+            for (let j = 0; j < scripts.length; j++) {
+                const topBlockId = scripts[j].blockId;
+                if (singleThreadPerHat) {
+                    const existing = this._liveThreadOf(target, topBlockId);
+                    if (existing && existing.status !== Thread.STATUS_DONE) continue;
+                } else if (this._hatAtCapacity(target, topBlockId, startingLength)) {
+                    continue;
+                }
+                pairTargets[pairs] = target;
+                pairScripts[pairs] = topBlockId;
+                pairs++;
+            }
+        }
+        if (pairs === 0) return;
+
+        const probe = this._edgeProbe || (this._edgeProbe = new Thread(null));
+        const scenes = this.scenes;
+        const previousCtx = this._sceneCtx;
+        let fired = 0;
+        compilerExecute.saveGlobalState();
+        try {
+            for (let k = 0; k < pairs; k++) {
+                const target = pairTargets[k];
+                const topBlockId = pairScripts[k];
+                // 场景上下文和原来 startHats 里求 hat 时一样（withSceneContext(sceneOf(target))）
+                this._sceneCtx = scenes ? scenes.sceneOf(target) : null;
+                const predicate = this._edgePredicateFor(target, topBlockId, probe);
+                if (predicate === null) {
+                    // 老路：建线程、当场跑 hat（和 startHats 收尾那一段一样）
+                    const thread = this._pushThread(topBlockId, target, null);
+                    if (thread.isCompiled) {
+                        if (thread.executableHat) {
+                            compilerExecute(thread);
+                        }
+                    } else {
+                        execute(this.sequencer, thread);
+                        thread.goToNextBlock();
+                    }
+                    this._edgePolls++;
+                    continue;
+                }
+                probe.target = target;
+                probe.topBlock = topBlockId;
+                probe.blockContainer = target.blocks;
+                probe.status = Thread.STATUS_RUNNING;
+                probe.stack[0] = topBlockId;
+                probe.compatibilityStackFrame = null;
+                compilerExecute.setCurrentThread(probe);
+                const value = predicate();
+                const hasOld = target.hasEdgeActivatedValue(topBlockId);
+                const old = target.updateEdgeActivatedValue(topBlockId, value);
+                this._edgePolls++;
+                if (!(hasOld ? (!old && value) : value)) continue;
+                // 声明了同步的积木在条件里停了线程：原来那条线程到这里已经结束，脚本体不会跑
+                if (probe.status === Thread.STATUS_DONE) continue;
+                this._pushThread(topBlockId, target, EDGE_PREFIRED_OPTS);
+                fired++;
+            }
+        } finally {
+            this._sceneCtx = previousCtx;
+            compilerExecute.restoreGlobalState();
+            for (let k = 0; k < pairs; k++) pairTargets[k] = null;
+            probe.target = null;
+            probe.blockContainer = null;
+        }
+        if (this.probe.level > 0) {
+            this.probe.event('hat', opcode, null, fired, 0);
+        }
+    }
+
+    /**
+     * 这个角色上这段脚本的条件函数（见 _pollEdgeHats），没有就是 null。按脚本记录缓存，失效条件和
+     * Thread.reuseInstance 复用编译产物的那一套一样：编译结果、变量表、compiledInstanceEpoch、场景。
+     * 跨场景角色看的是前台舞台，不缓存。
+     * @param {Target} target 角色。
+     * @param {string} topBlockId 脚本顶块。
+     * @param {Thread} probe 探针线程（条件函数绑在它上面）。
+     * @returns {?Function} 条件函数。
+     * @private
+     */
+    _edgePredicateFor (target, topBlockId, probe) {
+        const blocks = target.blocks;
+        // 预编译发布（release/compiled-program.js）的脚本不走这里
+        if (blocks._compiledScripts && blocks._compiledScripts.get(topBlockId)) return null;
+        const cached = blocks.getCachedCompileResult(topBlockId);
+        if (!cached || !cached.success) return null;
+        const result = cached.value;
+        const factory = result.edgePredicate;
+        if (!factory) return null;
+        const record = Thread.scriptRecord(target, topBlockId);
+        const edge = record.edge;
+        if (edge && edge.result === result && edge.variables === target.variables &&
+            edge.epoch === this.compiledInstanceEpoch && edge.sceneId === target.sceneId) {
+            return edge.fn;
+        }
+        probe.target = target;
+        probe.topBlock = topBlockId;
+        probe.blockContainer = blocks;
+        const fn = factory(probe);
+        const sceneId = target.sceneId;
+        record.edge = (typeof sceneId === 'string' && sceneId !== '*') ? {
+            result,
+            variables: target.variables,
+            epoch: this.compiledInstanceEpoch,
+            sceneId,
+            fn
+        } : null;
+        return fn;
     }
 
     /**
@@ -3511,8 +3836,45 @@ class Runtime extends EventEmitter {
      * into the correct execution order after calling this function.
      * @param {Target} target target to add
      */
+    /**
+     * 把删掉的从 `_targets` 里滤掉，换成一张新表（不原地改：外面手里的旧表要保持原样）。
+     * @private
+     */
+    _compactTargets () {
+        const dead = this._deadTargets;
+        const old = this._targets;
+        const next = [];
+        for (let i = 0; i < old.length; i++) {
+            if (!dead.has(old[i])) next.push(old[i]);
+        }
+        this._targets = next;
+        dead.clear();
+        // 只是滤掉死的、活着的次序不变：查找缓存照样对，跟到新表上
+        const lookup = this._lookup;
+        if (lookup !== null) {
+            if (lookup.matches(old)) {
+                lookup.follow(next);
+            } else {
+                this._lookup = null;
+            }
+        }
+    }
+
     addTarget (target) {
-        this.targets.push(target);
+        // 直接加在背后的数组上、不经过 targets：一帧里建删交替（这个克隆体删自己、那个脚本在克隆）时，
+        // 每建一个都换一次表就又退回原来那样了。外面手里的旧表照原来的规矩会看到这一项（原来也是原地 push）。
+        // 同一个 target 删了又加回来（场景切换会这样做）时，要从「删掉的」里拿出来。
+        if (this._deadTargets.size !== 0 && this._deadTargets.has(target)) this._compactTargets();
+        // 查找缓存跟着表：push 之前还对得上，就地加上这一个；否则作废，下次查的时候重建
+        const lookup = this._lookup;
+        const lookupOk = lookup !== null && lookup.matches(this._targets);
+        this._targets.push(target);
+        this._targetSet.add(target);
+        if (lookupOk) {
+            lookup.push(target);
+        } else if (lookup !== null) {
+            this._lookup = null;
+        }
         this.executableTargets.push(target);
         // A clone shares its sprite's blocks, so it brings no script that was not already there;
         // only a target with its own blocks can change which opcodes exist. See hasScriptsForOpcode.
@@ -3564,7 +3926,8 @@ class Runtime extends EventEmitter {
                 newIndex = 0;
             }
         }
-        this.executableTargets.splice(newIndex, 0, executableTarget);
+        // 等于 splice(newIndex, 0, …)：移到最前面就是 push，靠前的位置从前头挪（见 ordered-array）
+        insertAt(this.executableTargets, newIndex, executableTarget);
         return newIndex;
     }
 
@@ -3579,7 +3942,17 @@ class Runtime extends EventEmitter {
      * @returns {number} new position in the execution order
      */
     setExecutablePosition (executableTarget, newIndex) {
-        const oldIndex = indexOfFromEnds(this.executableTargets, executableTarget);
+        const list = this.executableTargets;
+        const oldIndex = indexOfFromEnds(list, executableTarget);
+        // 新克隆体（刚 push 在末尾）插到本体前面：找一次、摘末尾一次、插一次，和走 moveExecutable 结果一样，
+        // 只是不再为了算 delta 从两头再找一遍
+        if (oldIndex !== -1 && oldIndex === list.length - 1 && Number.isInteger(newIndex) && newIndex >= 0 && newIndex < oldIndex) {
+            list.pop();
+            let at = newIndex;
+            if (at <= 0) at = (list.length > 0 && list[0].isStage) ? 1 : 0;
+            insertAt(list, at, executableTarget);
+            return at;
+        }
         return this.moveExecutable(executableTarget, newIndex - oldIndex);
     }
 
@@ -3600,19 +3973,21 @@ class Runtime extends EventEmitter {
      */
     disposeTarget (disposingTarget) {
         if (disposingTarget.isOriginal !== false) this.invalidateCompiledInstances();
-        let index = indexOfFromEnds(this.targets, disposingTarget);
-        if (index !== -1) {
+        // 在不在表里（已经删过的不算，删两次只 dispose 一次，和原来一样）：问 _targetSet，不在几千个里找。
+        // 外面绕过 addTarget 直接 push 进表的不在集合里，照旧找一遍。
+        const live = this._targetSet.has(disposingTarget) ||
+            (!this._deadTargets.has(disposingTarget) && this._targets.indexOf(disposingTarget) !== -1);
+        if (live) {
+            // dispose 会把 drawableID 清掉，查找缓存要按删之前的那个摘
+            const drawableID = disposingTarget.drawableID;
             // Allow target to do dispose actions.
             disposingTarget.dispose();
-            // Remove from list of targets. 换一个新数组而不是原地删：外面可能正拿着 runtime.targets
-            // 边遍历边删克隆体（社区扩展的「删除全部克隆体」常这么写），原地删会跳过下一个。
-            // 原来是 filter，对每个 target 调一次回调；删得多的时候它是删除里最贵的一步。
-            const targets = this.targets;
-            if (targets[index] !== disposingTarget) index = indexOfFromEnds(targets, disposingTarget);
-            if (index !== -1) {
-                const next = targets.slice();
-                next.splice(index, 1);
-                this.targets = next;
+            // 从表里拿掉：先记下，下一次有人读 targets 时一次换成新表（见 targets 的说明）
+            this._targetSet.delete(disposingTarget);
+            this._deadTargets.add(disposingTarget);
+            const lookup = this._lookup;
+            if (lookup !== null && !(lookup.matches(this._targets) && lookup.remove(disposingTarget, drawableID))) {
+                this._lookup = null;
             }
         }
         if (this._stageTarget === disposingTarget) {
@@ -4055,8 +4430,13 @@ class Runtime extends EventEmitter {
         // Their compiled functions are not released here (see Thread.releaseCompiledInstance): a stepThreads
         // loop that called this still holds the old list and runs the rest of this tick's threads from it.
         // The kept functions are dropped anyway, invalidateCompiledInstances above saw to that.
-        for (let i = 0; i < this.threads.length; i++) this.threads[i].listed = false;
+        for (let i = 0; i < this.threads.length; i++) {
+            this.threads[i].listed = false;
+            this.threads[i]._ti = -1;
+        }
         this.threads = [];
+        this._tiThreads = this.threads;
+        this._tiLength = 0;
         this._listedCount = 0;
         this._threadListEpoch++;
         this._threadsVersion++;
@@ -4101,6 +4481,7 @@ class Runtime extends EventEmitter {
         }
         this._hasKilledThreads = false;
         const threads = this.threads;
+        const oldLength = threads.length;
         let kept = 0;
         for (let i = 0; i < threads.length; i++) {
             const thread = threads[i];
@@ -4111,11 +4492,14 @@ class Runtime extends EventEmitter {
                     this._clearLiveThread(thread, true);
                 }
                 thread.releaseCompiledInstance();
+                thread._ti = -1;
             } else {
+                thread._ti = kept;
                 threads[kept++] = thread;
             }
         }
         threads.length = kept;
+        this._noteThreadsCompacted(oldLength);
     }
 
     /**
@@ -4201,11 +4585,13 @@ class Runtime extends EventEmitter {
 
         // Find all edge-activated hats, and add them to threads to be evaluated.
         // Skipping the ones no script uses avoids walking every target for them on every frame.
+        // 条件在线程外求，触发了才建线程（_pollEdgeHats）。
+        this._edgePolls = 0;
         for (const hatType in this._hats) {
             if (!Object.prototype.hasOwnProperty.call(this._hats, hatType)) continue;
             const hat = this._hats[hatType];
             if (hat.edgeActivated && this.hasScriptsForOpcode(hatType)) {
-                this.startHats(hatType);
+                this._pollEdgeHats(hatType);
             }
         }
         this.redrawRequested = false;
@@ -4238,8 +4624,10 @@ class Runtime extends EventEmitter {
         // Only whether this is zero matters (see _emitProjectRunStatus), and a project almost always
         // has a non-monitor thread first, so this stops at the first one instead of counting every
         // thread twice per frame.
+        // 边沿 hat 每帧求一次条件，原来是每帧一条「当场结束的线程」进 doneThreads，作品因此一直算「在运行」；
+        // 条件改在线程外求以后没有这条线程了，按求值次数补上（_pollEdgeHats）。
         this._emitProjectRunStatus(
-            (this._hasNonMonitorThread(this.threads) || this._hasNonMonitorThread(doneThreads)) ? 1 : 0);
+            (this._edgePolls > 0 || this._hasNonMonitorThread(this.threads) || this._hasNonMonitorThread(doneThreads)) ? 1 : 0);
         // Store threads that completed this iteration for testing and other
         // internal purposes.
         this._lastStepDoneThreads = doneThreads;
@@ -5219,12 +5607,43 @@ class Runtime extends EventEmitter {
      * @return {?Target} The target, if found.
      */
     getTargetById (targetId) {
-        for (let i = 0; i < this.targets.length; i++) {
-            const target = this.targets[i];
-            if (target.id === targetId) {
+        // 先查缓存：命中要核对 id（外面会直接改 target.id，拦不住）。没命中、核对不上照原来扫一遍
+        const hit = this._targetLookup().ids.get(targetId);
+        if (hit !== undefined && hit.id === targetId) return hit;
+        // 读 _targets 跳过删掉的，不读 targets：见 _targets 的说明
+        const targets = this._targets;
+        const dead = this._deadTargets.size === 0 ? null : this._deadTargets;
+        for (let i = 0; i < targets.length; i++) {
+            const target = targets[i];
+            if (target.id === targetId && (dead === null || !dead.has(target))) {
+                // 扫到了说明有 id 被改过：缓存作废，下次按现在的 id 重建
+                this._lookup = null;
                 return target;
             }
         }
+    }
+
+    /**
+     * 按 id / drawable / 名字找角色的缓存（engine/target-lookup.js），跟着 `_targets`。
+     * 外面绕过 addTarget / disposeTarget 直接改了表（push、splice）就对不上长度，重建一次。
+     * @returns {TargetLookup} 缓存。
+     * @private
+     */
+    _targetLookup () {
+        let lookup = this._lookup;
+        const targets = this._targets;
+        if (lookup === null || !lookup.matches(targets)) {
+            lookup = this._lookup = new TargetLookup(targets, this._deadTargets);
+        }
+        return lookup;
+    }
+
+    /**
+     * 表里某个角色的 drawable 换了（建、休眠、唤醒）。不在表里的（刚建、还没 addTarget 的克隆体）不用管。
+     * @param {Target} target 角色。
+     */
+    _targetDrawableChanged (target) {
+        if (this._lookup !== null && this._targetSet.has(target)) this._lookup = null;
     }
 
     /**
@@ -5281,14 +5700,16 @@ class Runtime extends EventEmitter {
     getSpriteTargetByName (spriteName) {
         const exact = this.getSpriteTargetByExactName(spriteName);
         if (exact) return exact;
-        // 完整名之后：`文件夹//短名` 路径、唯一的短名（角色只认 `//`）；克隆体不参与，免得一个角色算成好几个
+        // 完整名之后：`文件夹//短名` 路径、唯一的短名（角色只认 `//`）；克隆体不参与，免得一个角色算成好几个。
+        // 只在本体里找（缓存里按表的次序记着，删掉的不在里面），不用再把几千个克隆体过一遍
         const sceneId = this._sceneCtx ? this._sceneCtx.id : null;
-        const at = this.targets.length === 0 ? -1 : findIndexByPath(this.targets, spriteName, target => {
+        const originals = this._targetLookup().originals;
+        const at = originals.length === 0 ? -1 : findIndexByPath(originals, spriteName, target => {
             if (target.isStage || !target.isOriginal || !target.sprite) return null;
             if (sceneId !== null && target.sceneId !== sceneId && target.sceneId !== SHARED_SCENE_ID) return null;
             return target.sprite;
         });
-        if (at !== -1) return this.targets[at];
+        if (at !== -1) return originals[at];
         return this._spriteTargetByAlias(spriteName);
     }
 
@@ -5300,20 +5721,10 @@ class Runtime extends EventEmitter {
     getSpriteTargetByExactName (spriteName) {
         // 执行期场景上下文：多个场景同时在场时，同名角色可能有好几个（设计允许跨场景重名），
         // 只有本场景那一个算数。跨场景角色永远可见。单场景作品 _sceneCtx 恒为 null，下面的比较短路。
+        // 缓存里是这个名字的全部 target（克隆体也在），按表的次序；第一个过得了舞台、场景两道判据的就是原来扫到的那个。
+        // 名字找不到（拼错、来自变量、角色在别的场景）原来要扫完全部克隆体，现在是一次查表
         const sceneId = this._sceneCtx ? this._sceneCtx.id : null;
-        for (let i = 0; i < this.targets.length; i++) {
-            const target = this.targets[i];
-            if (target.isStage) {
-                continue;
-            }
-            if (sceneId !== null && target.sceneId !== sceneId && target.sceneId !== SHARED_SCENE_ID) {
-                continue;
-            }
-            if (target.sprite && target.sprite.name === spriteName) {
-                return target;
-            }
-        }
-        return undefined;
+        return this._targetLookup().firstNamed(spriteName, sceneId, SHARED_SCENE_ID);
     }
 
     /**
@@ -5326,18 +5737,8 @@ class Runtime extends EventEmitter {
         const sceneId = this._sceneCtx ? this._sceneCtx.id : null;
         const fresh = resolveAlias(this.treeAliases, 'sprite', null, spriteName);
         if (fresh !== null && fresh !== spriteName) {
-            for (let i = 0; i < this.targets.length; i++) {
-                const target = this.targets[i];
-                if (target.isStage) {
-                    continue;
-                }
-                if (sceneId !== null && target.sceneId !== sceneId && target.sceneId !== SHARED_SCENE_ID) {
-                    continue;
-                }
-                if (target.sprite && target.sprite.name === fresh) {
-                    return target;
-                }
-            }
+            // 判据和精确找一样（舞台、场景、删掉的不算）
+            return this._targetLookup().firstNamed(fresh, sceneId, SHARED_SCENE_ID);
         }
     }
 
@@ -5347,9 +5748,21 @@ class Runtime extends EventEmitter {
      * @return {?Target} The target, if found
      */
     getTargetByDrawableId (drawableID) {
-        for (let i = 0; i < this.targets.length; i++) {
-            const target = this.targets[i];
-            if (target.drawableID === drawableID) return target;
+        // 命中要核对（drawable 换了而缓存没跟上时对不上）；查不到照原来扫一遍 —— 点到的几乎总有主（舞台也在表里），
+        // 扫的只是少见的那一下。rendered-target 换 drawable 的几处会让缓存作废（_targetDrawableChanged）
+        if (typeof drawableID === 'number') {
+            const hit = this._targetLookup().drawables.get(drawableID);
+            if (hit !== undefined && hit.drawableID === drawableID) return hit;
+        }
+        const targets = this._targets;
+        const dead = this._deadTargets.size === 0 ? null : this._deadTargets;
+        for (let i = 0; i < targets.length; i++) {
+            const target = targets[i];
+            if (target.drawableID === drawableID && (dead === null || !dead.has(target))) {
+                // 扫到了说明缓存没跟上（外面直接写了 drawableID）：作废，下次重建
+                this._lookup = null;
+                return target;
+            }
         }
     }
 
@@ -6149,5 +6562,19 @@ class Runtime extends EventEmitter {
  * @param {Target} newTarget - the newly created target.
  * @param {Target} [sourceTarget] - the target used as a source for the new clone, if any.
  */
+
+/**
+ * 原型上的 startHats。实例上被换掉了（编辑器的广播计数、物理软体会包它）的话，边沿 hat 轮询交回 startHats，
+ * 包它的人照旧看得到每一次调用。
+ * @type {Function}
+ */
+const ORIGINAL_START_HATS = Runtime.prototype.startHats;
+const EDGE_PREFIRED_OPTS = Object.freeze({edgePrefired: true});
+
+/**
+ * 边沿 hat 不建线程轮询的总开关（见 Runtime._pollEdgeHats）。关掉就和原来一样每帧给每个 (角色, 脚本) 建线程。
+ * @type {boolean}
+ */
+Runtime.edgeHatPolling = true;
 
 module.exports = Runtime;

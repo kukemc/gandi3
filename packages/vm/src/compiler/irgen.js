@@ -43,10 +43,37 @@ const {
  * runtime still has the VM's own function for the opcode: an extension may have replaced it.
  */
 const SYNC_COMPAT_BLOCKS = new Set([
+    'looks_changestretchby',
+    'looks_hideallsprites',
+    'looks_loopvideo',
+    'looks_playvideo',
     'looks_say',
+    'looks_seekvideo',
+    'looks_setstretchto',
+    'looks_setvideo',
     'looks_think',
+    'looks_videocontrol',
+    'looks_videoduration',
+    'looks_videoinfo',
+    'looks_videoisplaying',
+    'looks_videoloop',
+    'looks_videopause',
+    'looks_videoplay',
+    'looks_videoplaying',
+    'looks_videoresume',
+    'looks_videoseek',
+    'looks_videospeed',
+    'looks_videotime',
+    'motion_align_scene',
     'motion_goto',
     'motion_pointtowards',
+    'motion_scroll_right',
+    'motion_scroll_up',
+    'motion_xscroll',
+    'motion_yscroll',
+    'sensing_loud',
+    'sensing_loudness',
+    'sensing_userid',
     'sound_play'
 ]);
 const SYNC_COMPAT_SPEC = Object.freeze({sync: true, pure: false, raw: false, returns: null, js: null, args: {}});
@@ -1094,6 +1121,13 @@ class ScriptTreeGenerator {
                 kind: 'sensing.username'
             };
 
+        case 'sound_volume':
+            // 原来走兼容层；直接读角色的音量，和 getVolume 一样不做转换
+            if (!this.isCorePrimitive(block.opcode)) return this.descendCompatFallback(block, true);
+            return {
+                kind: 'sound.volume'
+            };
+
         case 'sound_sounds_menu':
             // This menu is special compared to other menus -- it actually has an opcode function.
             return {
@@ -1831,6 +1865,66 @@ class ScriptTreeGenerator {
             return {
                 kind: 'timer.reset'
             };
+
+        /*
+         * 下面这几块原来走兼容层，而且不在 SYNC_COMPAT_BLOCKS 里：一块「将音量设为」就让整段脚本变成生成器，
+         * 所在的自制积木不能内联。现在直接编译成调积木本体（和解释器调的是同一个函数），语义逐项见
+         * test/unit/gandi_perf_compiler.js 的对照。扩展换掉了同名积木、或者积木缺了字段 / 输入（坏作品）时，
+         * 照旧走兼容层。
+         */
+        case 'sound_seteffectto':
+        case 'sound_changeeffectby':
+            if (!block.fields.EFFECT || !this.canCompileNatively(block, ['VALUE'])) return this.descendCompatFallback(block);
+            return {
+                kind: 'sound.setEffect',
+                change: block.opcode === 'sound_changeeffectby',
+                effect: Cast.toString(block.fields.EFFECT.value).toLowerCase(),
+                value: this.descendInputOfBlock(block, 'VALUE')
+            };
+        case 'sound_cleareffects':
+            if (!this.canCompileNatively(block, [])) return this.descendCompatFallback(block);
+            return {
+                kind: 'sound.clearEffects'
+            };
+        case 'sound_setvolumeto':
+        case 'sound_changevolumeby':
+            if (!this.canCompileNatively(block, ['VOLUME'])) return this.descendCompatFallback(block);
+            return {
+                kind: 'sound.setVolume',
+                change: block.opcode === 'sound_changevolumeby',
+                volume: this.descendInputOfBlock(block, 'VOLUME')
+            };
+        case 'sound_stopallsounds':
+            if (!this.canCompileNatively(block, [])) return this.descendCompatFallback(block);
+            return {
+                kind: 'sound.stopAll'
+            };
+        case 'sensing_setdragmode':
+            if (!block.fields.DRAG_MODE || !this.canCompileNatively(block, [])) return this.descendCompatFallback(block);
+            return {
+                kind: 'sensing.setDragMode',
+                draggable: block.fields.DRAG_MODE.value === 'draggable'
+            };
+        case 'motion_glidesecstoxy':
+        case 'motion_glideto': {
+            const glideTo = block.opcode === 'motion_glideto';
+            if (!this.canCompileNatively(block, glideTo ? ['SECS', 'TO'] : ['SECS', 'X', 'Y'])) {
+                return this.descendCompatFallback(block);
+            }
+            this.script.yields = true;
+            // 兼容层把积木上每个非分支输入按积木自己列的顺序各求值一次（见 jsgen 的 generateCompatibilityLayerCall），照抄
+            const order = Object.keys(block.inputs).filter(name => !name.startsWith('SUBSTACK'));
+            const inputs = {};
+            for (const name of order) {
+                inputs[name] = this.descendInputOfBlock(block, name);
+            }
+            return {
+                kind: glideTo ? 'motion.glideTo' : 'motion.glide',
+                id: block.id,
+                order,
+                inputs
+            };
+        }
         default: {
             const opcodeFunction = this.runtime.getOpcodeFunction(block.opcode);
             if (opcodeFunction) {
@@ -2253,6 +2347,65 @@ class ScriptTreeGenerator {
             paramScope,
             compile
         };
+    }
+
+    /**
+     * 这块原生积木的函数还是 VM 自己那一份吗。扩展可以换掉 `runtime._primitives` 里的同名积木，
+     * 换掉了就只能走兼容层（调它换上去的那个），不能按自己知道的本体编译。
+     * @param {string} opcode 积木 opcode。
+     * @returns {boolean} 是 VM 自己的。
+     */
+    isCorePrimitive (opcode) {
+        const runtime = this.runtime;
+        return !!runtime._corePrimitives && typeof runtime._corePrimitives[opcode] === 'function' &&
+            runtime._primitives[opcode] === runtime._corePrimitives[opcode] && !this.getBlockInfo(opcode);
+    }
+
+    /**
+     * 积木的输入恰好是这几个、都接着积木吗。缺了的、多出来的（坏作品、别的编辑器写的）交给兼容层：那边把
+     * 每个输入都求值一次，缺失的参数是 undefined，和解释器一样。
+     * @param {object} block 积木。
+     * @param {Array<string>} names 输入名。
+     * @returns {boolean} 恰好是这几个。
+     */
+    hasExactInputs (block, names) {
+        const present = Object.keys(block.inputs).filter(name => !name.startsWith('SUBSTACK'));
+        if (present.length !== names.length) return false;
+        for (const name of names) {
+            const input = block.inputs[name];
+            if (!input || !this.getBlockById(input.block)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * 能不能按自己知道的积木本体原生编译（不走兼容层）：函数还是 VM 自己的，输入也是标准的那几个。
+     * @param {object} block 积木。
+     * @param {Array<string>} names 标准输入名。
+     * @returns {boolean} 能。
+     */
+    canCompileNatively (block, names) {
+        return this.isCorePrimitive(block.opcode) && this.hasExactInputs(block, names);
+    }
+
+    /**
+     * 原生编译不了时，走这块积木原来那条路（descendStackedBlock / descendInput 的 default 分支）：
+     * 有函数就进兼容层，没有就和原来一样报未知积木。
+     * @param {object} block 积木。
+     * @param {boolean} [isInput] 是报告块。
+     * @returns {Node} 节点。
+     */
+    descendCompatFallback (block, isInput = false) {
+        if (this.runtime.getOpcodeFunction(block.opcode)) {
+            return this.descendCompatLayer(block);
+        }
+        if (!isInput) {
+            const asVisualReport = this.descendVisualReport(block);
+            if (asVisualReport) return asVisualReport;
+        }
+        const what = isInput ? 'input' : 'stacked block';
+        log.warn(`IR: Unknown ${what}: ${block.opcode}`, block);
+        throw new Error(`IR: Unknown ${what}: ${block.opcode}`);
     }
 
     analyzeLoop () {

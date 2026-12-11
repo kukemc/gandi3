@@ -25,6 +25,7 @@ import {
 } from '@/files/gandiFiles';
 import {push} from '@/panels/sprites/treeUndo';
 import {toast} from '@/ui/toast';
+import {PartsSignature} from './partsSignature';
 import {
     applyEngineRekey, diffCostumeKeys, invertEngineRekey, rekeyEngineStore, type EngineRekey
 } from './engineKeys';
@@ -202,36 +203,44 @@ export const notifyTreeChanged = (): void => {
  * 声音列表跟着每帧重画（实测小镇演示从 60 帧掉到 30 帧）。树只跟名单、名字、文件夹、顺序有关，
  * 把这些拼成一串，和上一次一样就不出声。
  */
-let lastTargetsSignature = '';
+// 逐项比，不拼长串：角色、造型多的作品里，每帧 join 一条几十 KB 的字符串是编辑器最大的一笔（见 partsSignature）
+const targetsSignature = new PartsSignature();
 const onTargetsUpdate = (data: Any): void => {
-    let signature = '';
+    const sig = targetsSignature;
     try {
-        const parts: string[] = [String(data?.editingTarget ?? '')];
+        sig.begin();
+        sig.add(data?.editingTarget ?? '');
         for (const one of (data?.targetList ?? []) as Any[]) {
-            parts.push(
-                String(one.id), String(one.name), String(one.folder ?? ''),
-                JSON.stringify(one.folders ?? null), JSON.stringify(one.autoFolders ?? null),
-                JSON.stringify(one.order ?? null), JSON.stringify(one.folderStyles ?? null)
-            );
-            for (const costume of (one.costumes ?? []) as Any[]) {
-                parts.push(String(costume.name), String(costume.folder ?? ''));
+            // 文件夹清单、顺序、样式可能被原地改，按内容比（它们都很短）
+            sig.add(one.id);
+            sig.add(one.name);
+            sig.add(one.folder ?? '');
+            sig.add(JSON.stringify(one.folders ?? null));
+            sig.add(JSON.stringify(one.autoFolders ?? null));
+            sig.add(JSON.stringify(one.order ?? null));
+            sig.add(JSON.stringify(one.folderStyles ?? null));
+            const costumes = (one.costumes ?? []) as Any[];
+            sig.add(costumes.length);
+            for (let i = 0; i < costumes.length; i++) {
+                sig.add(costumes[i].name);
+                sig.add(costumes[i].folder ?? '');
             }
-            parts.push('|');
-            for (const sound of (one.sounds ?? []) as Any[]) {
-                parts.push(String(sound.name), String(sound.folder ?? ''));
+            const sounds = (one.sounds ?? []) as Any[];
+            sig.add(sounds.length);
+            for (let i = 0; i < sounds.length; i++) {
+                sig.add(sounds[i].name);
+                sig.add(sounds[i].folder ?? '');
             }
-            parts.push('\n');
         }
-        signature = parts.join('\u0001');
     } catch {
         // 拼不出来就当它变了：多画一次总比漏画强
-        signature = '';
-    }
-    if (signature && signature === lastTargetsSignature) {
+        sig.invalidate();
+        notifyTreeChanged();
         return;
     }
-    lastTargetsSignature = signature;
-    notifyTreeChanged();
+    if (sig.commit()) {
+        notifyTreeChanged();
+    }
 };
 
 const wire = (): void => {

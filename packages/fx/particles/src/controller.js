@@ -28,6 +28,16 @@ const TOUCH_POINT=new Float32Array(3);
 /** 「碰到粒子」的格子：边长，和格子坐标对 → 一个整数键。 */
 const TOUCH_CELL=32;
 const touchKey=(x,y)=>((x+32768)&0xffff)*65536+((y+32768)&0xffff);
+/*
+ * drawable 在主绘制表里的下标，不在表里是 -1（和 `_drawList.indexOf` 同一个答案）。每发射器每帧都要问：
+ * indexOf 是扫整张表，渲染器的 getDrawableOrder 按 id 记着下标。休眠场景里的 drawable 那边答的是
+ * 场景自己那张表里的下标，这里要的是「不在主表里」，先排掉。
+ */
+const drawIndexOf=(r,id)=>{
+    if(typeof r.getDrawableOrder!=='function'||typeof r._offstageOf!=='function')return r._drawList.indexOf(id);
+    if(r._offstageOf(id)!==null)return -1;
+    return r.getDrawableOrder(id);
+};
 const merge=(base,patch)=>{
     const out=copy(base);
     for(const [key,value]of Object.entries(patch||{})){
@@ -1043,7 +1053,7 @@ export class ParticleController {
         if(!this.renderer||this.stopped||!this.state.enabled||this.renderer.graphics?.state?.blocked)return [];
         const result=[],r=this.runtime.renderer,separator=r.layerManager?.shaderSeparators?.[0]?.[2]??Infinity;
         for(const e of this.emitters.values()){
-            const c=e.config,entry=this.renderer.entries.get(c.id);if(c.lighting.mode!=='area'||c.lighting.illuminate<=0||!entry||e.prewarming||e.hidden||c.order.mode==='overlay'||!this.screenOpticsSupported(e)||!e.pool.count&&!e.trailPoints.length||r._drawList.indexOf(entry.drawableID)>=separator)continue;
+            const c=e.config,entry=this.renderer.entries.get(c.id);if(c.lighting.mode!=='area'||c.lighting.illuminate<=0||!entry||e.prewarming||e.hidden||c.order.mode==='overlay'||!this.screenOpticsSupported(e)||!e.pool.count&&!e.trailPoints.length||drawIndexOf(r,entry.drawableID)>=separator)continue;
             this.renderer.prepare(entry);this.renderer.configureResources(entry);const texture=this.renderer.textureFor(entry);
             const boundsKey=`${entry.revision}:${usesScreenCoordinates(e)?cameraSignature(r):''}`;
             if(entry.areaBoundsKey!==boundsKey){
@@ -1079,7 +1089,7 @@ export class ParticleController {
         const result=[],r=this.runtime.renderer,separator=r.layerManager?.shaderSeparators?.[0]?.[2]??Infinity;
         for(const e of this.emitters.values()){
             const c=e.config,entry=this.renderer.entries.get(c.id);
-            if(!entry||e.prewarming||e.hidden||!this.screenOpticsSupported(e)||usesScreenCoordinates(e)&&!screenWorldMatrix(r)||c.order.mode==='overlay'||!e.pool.count&&!e.trailPoints.length||r._drawList.indexOf(entry.drawableID)>=separator)continue;
+            if(!entry||e.prewarming||e.hidden||!this.screenOpticsSupported(e)||usesScreenCoordinates(e)&&!screenWorldMatrix(r)||c.order.mode==='overlay'||!e.pool.count&&!e.trailPoints.length||drawIndexOf(r,entry.drawableID)>=separator)continue;
             const target=e.surfaceTarget||=( {id:`particles:${c.id}`,isStage:false,isOriginal:true,visible:true,drawableID:entry.drawableID,effects:{},sprite:{name:c.name},getName:()=>e.config.name} );
             this.regions.refresh(e);target.currentCostume=`${e.revision}:${e.regionRevision||0}:${e.pose.x}:${e.pose.y}:${e.pose.angle}:${this.renderer.textureFor(entry).revision}:${usesScreenCoordinates(e)?cameraSignature(r):''}`;
             target.fxSurface={revision:target.currentCostume,

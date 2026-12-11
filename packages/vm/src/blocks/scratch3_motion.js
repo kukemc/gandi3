@@ -135,6 +135,34 @@ class Scratch3MotionBlocks {
         return [targetX, targetY];
     }
 
+    /**
+     * getTargetXY 不经 util 的那一份，给编译产物的「滑行到」用（见 jsgen 的 descendGlide）。
+     * 判据和取值顺序与 getTargetXY 逐条相同：鼠标、随机（先 x 后 y 各取一次随机数）、按名字找角色，找不到是 undefined。
+     * @param {*} targetName 下拉的值。
+     * @returns {Array<number>|undefined} [x, y]。
+     */
+    _targetXYOf (targetName) { // used by compiler
+        let targetX = 0;
+        let targetY = 0;
+        if (targetName === '_mouse_') {
+            // 和 util.ioQuery 一样：设备或方法不在就是 undefined
+            const mouse = this.runtime.ioDevices.mouse;
+            targetX = mouse && mouse.getScratchX ? mouse.getScratchX() : undefined;
+            targetY = mouse && mouse.getScratchY ? mouse.getScratchY() : undefined;
+        } else if (targetName === '_random_') {
+            const stageWidth = this.runtime.stageWidth;
+            const stageHeight = this.runtime.stageHeight;
+            targetX = Math.round(stageWidth * (Math.random() - 0.5));
+            targetY = Math.round(stageHeight * (Math.random() - 0.5));
+        } else {
+            const goToTarget = this.runtime.getSpriteTargetByName(Cast.toString(targetName));
+            if (!goToTarget) return;
+            targetX = goToTarget.x;
+            targetY = goToTarget.y;
+        }
+        return [targetX, targetY];
+    }
+
     goTo (args, util) {
         const targetXY = this.getTargetXY(args.TO, util);
         if (targetXY) {

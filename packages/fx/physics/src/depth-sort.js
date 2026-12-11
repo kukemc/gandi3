@@ -51,7 +51,9 @@ export class DepthSorter {
         const renderer = this.runtime.renderer;
         if (!renderer?._drawList) return;
         const list = renderer._drawList,
-            items = this.participants;
+            items = this.participants,
+            // 每帧每个参与者一个小对象是这一步最大的开销：对象留在池里复用，items 只是这一帧用到的那几个
+            pool = this.pool || (this.pool = []);
         items.length = 0;
         for (const target of this.runtime.targets) {
             if (target.isStage || target.drawableID === undefined || target.drawableID === null) continue;
@@ -62,7 +64,11 @@ export class DepthSorter {
             const index = renderer.getDrawableOrder(target.drawableID);
             if (index < 0) continue;
             this.box = drawable.getAABB(this.box);
-            items.push({id: target.drawableID, key: this.box.bottom + offset, index});
+            const item = pool[items.length] || (pool[items.length] = {id: 0, key: 0, index: 0});
+            item.id = target.drawableID;
+            item.key = this.box.bottom + offset;
+            item.index = index;
+            items.push(item);
         }
         if (items.length < 2) return;
         // 原来占着的位置，从后到前

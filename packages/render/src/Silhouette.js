@@ -164,6 +164,22 @@ class Silhouette {
     }
 
     /**
+     * 只有一块矩形里的像素变了：调用方已经把新像素直接写进了 `_colorData`（同一个数组、尺寸不变），
+     * 这里只负责让依赖它的东西跟上。剪影自己没有派生数据，所以本体什么都不做；碰撞位图
+     * （CollisionMask）包住它，只重建这一块对应的位图行和金字塔节点。
+     *
+     * 为什么要单独一个方法而不是整张 `update`：画笔层每帧画几笔，新笔迹通常只占画布一小块，
+     * 整张 `update` 会让位图整张重建（高清画笔全屏是几百万像素）。
+     * 坐标是 `_colorData` 的行列（第 0 行就是数组第 0 行），x、y 含，w、h 是宽高。
+     * @param {number} x 左。
+     * @param {number} y 上（数组行号）。
+     * @param {number} w 宽。
+     * @param {number} h 高。
+     */
+    // eslint-disable-next-line no-unused-vars
+    updateRegion (x, y, w, h) {}
+
+    /**
      * Sample a color from the silhouette at a given local position using
      * "nearest neighbor"
      * @param {twgl.v3} vec [x,y] texture space (0-1)

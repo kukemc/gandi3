@@ -131,6 +131,11 @@ class TargetStore {
     private raw: TargetSummary[] = [];
     private editing: string | null = null;
     private motion = new Map<string, TargetMotion>();
+    /** 上一帧的 raw 按 id 查：沿用没变的摘要对象、没做好的图标先用上一张。 */
+    private byId = new Map<string, TargetSummary>();
+    /** onUpdate 里和上面两张换着用的空表。 */
+    private motionSpare = new Map<string, TargetMotion>();
+    private byIdSpare = new Map<string, TargetSummary>();
 
     /** 对外那份，只在真的变了的时候换新对象 —— React 靠引用相等来省一次重画。 */
     private snapshot: TargetsSnapshot = EMPTY;
@@ -208,11 +213,20 @@ class TargetStore {
         const list = (data?.targetList ?? []) as any[];
         this.lastData = data;
         this.editing = data?.editingTarget ?? null;
+        /*
+         * 这条每帧都跑（作品在动就来）：上一帧的两张表换着用，不每帧 new Map；
+         * 字段全没变的角色沿用上一帧那个摘要对象（rebuild 照样每次跑，比的结果不变）。
+         */
         const wasMoving = this.motion;
-        const wasIcon = new Map(this.raw.map(t => [t.id, t.costumeUrl]));
+        const wasById = this.byId;
+        this.motion = this.motionSpare;
+        this.byId = this.byIdSpare;
+        this.motion.clear();
+        this.byId.clear();
         this.waitingIcons.clear();
-        this.motion = new Map();
-        this.raw = list.map(t => {
+        const raw: TargetSummary[] = new Array(list.length);
+        for (let i = 0; i < list.length; i++) {
+            const t = list[i];
             /*
              * 没动的角色沿用上一帧那个对象。
              *
@@ -220,23 +234,22 @@ class TargetStore {
              * 一百二十九个角色里通常只有几个在动，没必要让底下那一栏跟着每个都重画。
              */
             const was = wasMoving.get(t.id);
-            const now = {
-                x: t.x ?? 0,
-                y: t.y ?? 0,
-                size: t.size ?? 100,
-                direction: t.direction ?? 90,
-                rotationStyle: t.rotationStyle ?? 'all around'
-            };
+            const x = t.x ?? 0;
+            const y = t.y ?? 0;
+            const size = t.size ?? 100;
+            const direction = t.direction ?? 90;
+            const rotationStyle = t.rotationStyle ?? 'all around';
             this.motion.set(t.id, (was &&
-                was.x === now.x && was.y === now.y &&
-                was.size === now.size && was.direction === now.direction &&
-                was.rotationStyle === now.rotationStyle) ? was : now);
-            return {
+                was.x === x && was.y === y &&
+                was.size === size && was.direction === direction &&
+                was.rotationStyle === rotationStyle) ? was : {x, y, size, direction, rotationStyle});
+            const prev = wasById.get(t.id);
+            const next: TargetSummary = {
                 id: t.id,
                 name: t.name,
                 folder: typeof t.folder === 'string' ? t.folder : '',
                 isStage: !!t.isStage,
-                costumeUrl: t.costume?.asset ? this.iconOf(t.id, t.costume.asset, wasIcon) : (t.costume?.url ?? null),
+                costumeUrl: t.costume?.asset ? this.iconOf(t.costume.asset, prev) : (t.costume?.url ?? null),
                 costumeCount: t.costumeCount ?? 0,
                 soundCount: t.soundCount ?? 0,
                 visible: t.visible !== false,
@@ -244,13 +257,19 @@ class TargetStore {
                     getSpriteScenes(t.id) :
                     asSceneScope(t.sceneSet)
             };
-        });
+            const one = (prev && sameIdentity(prev, next) && sameLook(prev, next)) ? prev : next;
+            raw[i] = one;
+            this.byId.set(t.id, one);
+        }
+        this.raw = raw;
+        this.motionSpare = wasMoving;
+        this.byIdSpare = wasById;
         this.rebuild();
         this.pingMotion();
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    private iconOf(id: string, asset: any, wasIcon: Map<string, string | null>): string | null {
+    private iconOf(asset: any, prev: TargetSummary | undefined): string | null {
         const url = thumbUrlNow(asset, ICON_SIZE);
         if (url) {
             return url;
@@ -259,7 +278,7 @@ class TargetStore {
         if (key) {
             this.waitingIcons.add(key);
         }
-        return wasIcon.get(id) ?? null;
+        return prev?.costumeUrl ?? null;
     }
 
     /**

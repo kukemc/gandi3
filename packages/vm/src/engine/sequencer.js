@@ -345,14 +345,17 @@ class Sequencer {
 
             // Filter inactive threads from `this.runtime.threads`.
             if (stoppedThread) {
+                const oldLength = this.runtime.threads.length;
                 let nextActiveThread = 0;
                 for (let i = 0; i < this.runtime.threads.length; i++) {
                     const thread = this.runtime.threads[i];
                     if (thread.status !== Thread.STATUS_DONE &&
                         (thread.isCompiled || thread.stack.length !== 0)) {
+                        thread._ti = nextActiveThread;
                         this.runtime.threads[nextActiveThread] = thread;
                         nextActiveThread++;
                     } else {
+                        thread._ti = -1;
                         this.runtime._unlistThread(thread);
                         if (!thread.stackClick && !thread.updateMonitor) {
                             this.runtime._clearLiveThread(thread, false);
@@ -362,6 +365,7 @@ class Sequencer {
                     }
                 }
                 this.runtime.threads.length = nextActiveThread;
+                this.runtime._noteThreadsCompacted(oldLength);
             }
         }
 

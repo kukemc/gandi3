@@ -52,10 +52,27 @@ const EFFECT_BIT_OFFSET = 2;
  * @return {number} 舞台格
  */
 const toleranceOf = drawable => {
-    // getAABB 比 getBounds 粗，但快得多，而这里只是要一个量级
-    const bounds = drawable.getAABB();
+    // getAABB 比 getBounds 粗，但快得多，而这里只是要一个量级。
+    // 结果放进同一个矩形（第一次由渲染器建，之后一直复用）：原来每一步给每个补帧的角色新建一个 Rectangle，
+    // 几千个克隆体就是每步几千个垃圾对象。读完宽高就不再用它。
+    const bounds = drawable.getAABB(scratchRect);
+    if (scratchRect === undefined) scratchRect = bounds;
     return Math.min(240, Math.max(50, 1.5 * (bounds.width + bounds.height)));
 };
+
+/**
+ * toleranceOf 复用的矩形；渲染器的 Rectangle，第一次调用时拿到。
+ *
+ * 没有按（造型, 大小）缓存容差：包围盒还取决于 drawable 自己的方向、缩放、皮肤，扩展能绕过角色直接改它们，
+ * 按角色的值做键会和原来读 drawable 的结果对不上。这里算出来的 transform 画这一帧时本来也要算，不算白花。
+ */
+let scratchRect;
+
+/**
+ * 补出来的位置交给渲染器用的暂存数组：渲染器当场把两个数抄走（Drawable.updatePosition），不留引用，
+ * 和 rendered-target.js 顶上那几个是同一个道理。原来每个动画帧给每个在动的角色新建一个 [x, y]。
+ */
+const scratchPosition = [0, 0];
 
 /**
  * Prepare the targets of a runtime for interpolation.
@@ -83,16 +100,20 @@ const setupInitialState = runtime => {
             target.interpolationData = null;
             continue;
         }
-        const directionAndScale = target._getRenderedDirectionAndScale();
+        // 方向和缩放只在用得着时才算（拨回上一帧补过的方向 / 缩放，或者给要补的角色拍快照）：
+        // 隐藏的、不补的克隆体原来每一步也都算一遍。算出来的是同一个暂存对象，下面两处读到的值一样
+        let directionAndScale = null;
         const data = target.interpolationData;
         const drawableID = target.drawableID;
 
         // 上一帧补出来的偏移拨回去，只拨真动过的那几项
         if (renderer && data && data.touched) {
             if (data.touched & TOUCH_POSITION) {
-                renderer.updateDrawablePosition(drawableID, target._visPosition().slice());
+                // 渲染器当场抄走两个数，不必复制一份
+                renderer.updateDrawablePosition(drawableID, target._visPosition());
             }
             if (data.touched & TOUCH_DIRSCALE) {
+                directionAndScale = target._getRenderedDirectionAndScale();
                 renderer.updateDrawableDirectionScale(
                     drawableID, directionAndScale.direction, directionAndScale.scale);
             }
@@ -124,6 +145,7 @@ const setupInitialState = runtime => {
          * 「帧初的大小」和「现在的大小」会是同一个对象，两者永远相等，大小这一项
          * 等于完全没补。
          */
+        if (directionAndScale === null) directionAndScale = target._getRenderedDirectionAndScale();
         const next = data || (target.interpolationData = {effects: {}});
         next.x = target.x;
         next.y = target.y;
@@ -230,9 +252,9 @@ const interpolate = (runtime, time) => {
             if (always || distance < interpolationData.tolerance) {
                 // 动画属性轨道的偏移叠在画面上，补帧补的是坐标那一段
                 const vis = target._animVis;
-                const newX = interpolationData.x + (xDistance * time) + (vis ? vis.ox : 0);
-                const newY = interpolationData.y + (yDistance * time) + (vis ? vis.oy : 0);
-                renderer.updateDrawablePosition(drawableID, [newX, newY]);
+                scratchPosition[0] = interpolationData.x + (xDistance * time) + (vis ? vis.ox : 0);
+                scratchPosition[1] = interpolationData.y + (yDistance * time) + (vis ? vis.oy : 0);
+                renderer.updateDrawablePosition(drawableID, scratchPosition);
                 interpolationData.touched |= TOUCH_POSITION;
             }
         }

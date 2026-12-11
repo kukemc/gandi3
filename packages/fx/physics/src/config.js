@@ -25,20 +25,24 @@ export const LIMITS = {
     points: 10000,
     events: 2048
 };
-export const copy = v =>
-    Array.isArray(v)
-        ? v.map(copy)
-        : v && typeof v === 'object'
-          ? Object.fromEntries(
-                Object.entries(v)
-                    .filter(([k]) => !['__proto__', 'prototype', 'constructor'].includes(k))
-                    .map(([k, v]) => [k, copy(v)])
-            )
-          : v;
+// 「设速度」这类积木每帧每个物体都要 merge 一遍整份配置：别为每个键建 [k, v] 小数组、filter、fromEntries。
+// 结果和原来逐项一致：自有可枚举键、原顺序，跳过三个危险键；数组照旧 map（保留空洞）。
+const unsafeKey = k => k === '__proto__' || k === 'prototype' || k === 'constructor';
+export const copy = v => {
+    if (Array.isArray(v)) return v.map(copy);
+    if (!v || typeof v !== 'object') return v;
+    const result = {},
+        keys = Object.keys(v);
+    for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        if (!unsafeKey(k)) result[k] = copy(v[k]);
+    }
+    return result;
+};
 export const merge = (base, patch) => {
     const result = copy(base);
     for (const [key, value] of Object.entries(patch || {})) {
-        if (['__proto__', 'prototype', 'constructor'].includes(key)) continue;
+        if (unsafeKey(key)) continue;
         result[key] =
             value &&
             typeof value === 'object' &&

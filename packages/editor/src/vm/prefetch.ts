@@ -132,6 +132,15 @@ const referencedAssets = (project: Any): Set<string> => {
     return names;
 };
 
+/** 作品文件里的 project.json 文字（JSON 文本原样返回）；读不出来是 null。打不开的作品靠它找回自己的版本历史。 */
+export const readProjectText = async (data: ArrayBuffer | string): Promise<string | null> => {
+    try {
+        return (await readProject(data))?.text ?? null;
+    } catch {
+        return null;
+    }
+};
+
 interface Prefetch {
     /** 交给 vm.loadProject 的：能直接给 JSON 文字就给文字，否则原样 */
     input: ArrayBuffer | string;

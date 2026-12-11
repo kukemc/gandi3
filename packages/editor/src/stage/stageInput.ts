@@ -207,7 +207,28 @@ export const attachStageInput = (
 
     const renderer = (): Any => vm.renderer;
 
+    /*
+     * 这一帧量过没有。指针移动时一帧只量一次：量一次是 getBoundingClientRect 加上沿祖先链逐个
+     * getComputedStyle（screenTransformOf），样式脏着的时候每一下都逼浏览器当场重算样式。
+     * 触屏、高回报率鼠标、画中画里一帧能来好几个 move，原来每个都量。下一帧开头作废，
+     * 所以画布挪了位置、大小没变（见 onMouseMove 的说明）最多晚一帧就跟上。
+     * 按下、松开、双击照旧每次都量：那几下决定点到谁，次数也少。
+     */
+    let rectFresh = false;
+    let rectFrame = 0;
+    const staleNextFrame = (): void => {
+        if (rectFrame !== 0) {
+            return;
+        }
+        rectFrame = win.requestAnimationFrame(() => {
+            rectFrame = 0;
+            rectFresh = false;
+        });
+    };
+
     const updateRect = (): void => {
+        rectFresh = true;
+        staleNextFrame();
         const box = canvas.getBoundingClientRect();
         const linear = screenTransformOf(canvas);
         if (!linear) {
@@ -438,10 +459,14 @@ export const attachStageInput = (
          * 画布挪了位置、大小却没变的时候，尺寸观察器和窗口的 resize / scroll 都不会
          * 响：拖动舞台浮窗、旁边的面板收起让舞台挪了一截、浮窗刚出场的那段动画。
          * 按旧位置换算，「移到鼠标指针」的角色就偏出去一大截，甚至贴在舞台边上。
-         * 浏览器的 mousemove 本来就一帧最多派发一次，这时上一帧的布局已经算好，
-         * 量一次几乎不花钱。
+         * 一帧量一次（rectFresh），同一帧里后来的 move 用刚量的。
+         *
+         * 不再把 move 攒到下一帧才交给 VM：浏览器本来就把 mousemove / touchmove 对齐到帧，
+         * 攒一下只会让「移到鼠标指针」多晚一帧。
          */
-        updateRect();
+        if (!rectFresh) {
+            updateRect();
+        }
         const point = pointOf(e);
         if (!point) {
             return;
@@ -622,6 +647,10 @@ export const attachStageInput = (
 
     return () => {
         watcher.disconnect();
+        if (rectFrame !== 0) {
+            win.cancelAnimationFrame(rectFrame);
+            rectFrame = 0;
+        }
         vm.off('SCENE_WILL_SWITCH', cancelDrag);
         // 拿着角色时画布被搬走（进画中画、换布局）：松手的事件再也回不到这里，
         // 先把角色放回原处，不然它一直是藏着的。

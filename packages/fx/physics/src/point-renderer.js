@@ -1,7 +1,7 @@
 import {getDrawBridge} from '@gandi-engine/fx-core/src/draw-bridge.js';
 import {getImageResources} from '@gandi-engine/fx-core/src/image-resources.js';
 import {watchContext} from '@gandi-engine/fx-core/src/context-state.js';
-import {createProgram, glShadow, withGLState} from '@gandi-engine/fx-core/src/gl-state.js';
+import {createProgram, drawFramebufferIsFloat, glShadow, withGLState} from '@gandi-engine/fx-core/src/gl-state.js';
 import {PointSurface} from './point-surface.js';
 import {screenPassProjection} from '@gandi-engine/fx-core/src/script/coordinates.js';
 
@@ -367,11 +367,7 @@ export class PointRenderer {
                             lit =
                                 framebuffer &&
                                 lighting?.active &&
-                                gl.getFramebufferAttachmentParameter(
-                                    gl.DRAW_FRAMEBUFFER,
-                                    gl.COLOR_ATTACHMENT0,
-                                    gl.FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE
-                                ) === gl.FLOAT
+                                drawFramebufferIsFloat(gl, framebuffer)
                                     ? lighting._spriteUniforms
                                     : null;
                         gl.uniform1f(u.lit, lit ? 1 : 0);

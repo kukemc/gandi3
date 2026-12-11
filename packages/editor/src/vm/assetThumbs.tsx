@@ -41,8 +41,37 @@ export const thumbKey = (asset: Any, size: ThumbSize): string | null => {
     if (!asset || !asset.data) {
         return null;
     }
-    return `${size}:${asset.assetId ?? ''}.${asset.dataFormat ?? ''}:${asset.data.byteLength ?? asset.data.length ?? 0}`;
+    /*
+     * 角色表每帧（作品在跑时 targetsUpdate 每帧来）给每个角色要一次 key，每次现拼一条字符串不值：
+     * 按 asset 对象记住，字节 / id / 格式任何一个换了（setData 会整个换掉 data）就重拼。
+     */
+    const was = keyCache.get(asset);
+    if (was && was.data === asset.data && was.assetId === asset.assetId && was.dataFormat === asset.dataFormat) {
+        const hit = size === 64 ? was.k64 : was.k192;
+        if (hit) {
+            return hit;
+        }
+    }
+    const key = `${size}:${asset.assetId ?? ''}.${asset.dataFormat ?? ''}:${asset.data.byteLength ?? asset.data.length ?? 0}`;
+    const entry = (was && was.data === asset.data && was.assetId === asset.assetId && was.dataFormat === asset.dataFormat) ?
+        was :
+        {data: asset.data, assetId: asset.assetId, dataFormat: asset.dataFormat, k64: null, k192: null};
+    if (size === 64) {
+        entry.k64 = key;
+    } else {
+        entry.k192 = key;
+    }
+    keyCache.set(asset, entry);
+    return key;
 };
+interface KeyEntry {
+    data: unknown;
+    assetId: unknown;
+    dataFormat: unknown;
+    k64: string | null;
+    k192: string | null;
+}
+const keyCache = new WeakMap<object, KeyEntry>();
 
 /** key → objectURL；Map 的插入序就是 LRU 序。 */
 const ready = new Map<string, string>();

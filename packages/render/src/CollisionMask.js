@@ -48,14 +48,52 @@ const __cache = new WeakMap();
  * 红线要求它保持原样；而且反过来 require 会成环。
  */
 let __epoch = 1;
+/**
+ * 每张剪影自己的版本号，`update` / `updateRegion` 一次加一。层 1 的结果备忘录把「参与扫描的那几张
+ * 剪影各自的版本」记进键里：原来是一个全局代次，画笔层每帧画一笔就让**所有**角色的备忘录一起作废。
+ * 挂在实例上（`_maskVersion`）而不是 WeakMap 里：备忘录每次核对都要读，一次属性读比一次哈希查找便宜。
+ */
+let __nextVersion = 1;
 const __silhouetteUpdate = Silhouette.prototype.update;
-Silhouette.prototype.update = function update (bitmapData, isPremultiplied) {
+const update = function update (bitmapData, isPremultiplied) {
     __cache.delete(this);
-    // 剪影是按皮肤共享的，从这里回头找「谁穿着它」既贵又不可靠，所以只推一个全局
-    // 代次：层 1 的结果备忘录拿它当「任何一张剪影动过」的判据，宁可多作废一些。
+    // 全局代次留着给外面读（silhouetteEpoch），备忘录已经不用它了。
     __epoch++;
+    this._maskVersion = __nextVersion++;
     return __silhouetteUpdate.call(this, bitmapData, isPremultiplied);
 };
+Silhouette.prototype.update = update;
+
+const __silhouetteUpdateRegion = Silhouette.prototype.updateRegion;
+const updateRegion = function updateRegion (x, y, w, h) {
+    __epoch++;
+    this._maskVersion = __nextVersion++;
+    const entry = __cache.get(this);
+    // 位图还对得上这张剪影（同一个数组、同样尺寸）才能局部修；对不上的下次取用时会整张重建，
+    // 这里删掉它也一样。
+    if (entry) {
+        if (entry.data === this._colorData && entry.w === this._width && entry.h === this._height) {
+            patchEntry(entry, x, y, w, h); // eslint-disable-line no-use-before-define
+        } else {
+            __cache.delete(this);
+        }
+    }
+    return __silhouetteUpdateRegion.call(this, x, y, w, h);
+};
+Silhouette.prototype.updateRegion = updateRegion;
+
+/**
+ * 这张剪影上的 `update` / `updateRegion` 还是不是这里装上的那两个。画笔层、场景层想局部更新之前问一句：
+ * 被扩展换掉了（实例上或原型上）就老老实实整张 `update`，扩展的包装照样被调到。
+ * @param {Silhouette} sil 剪影。
+ * @returns {boolean} 可以走 `updateRegion`。
+ */
+const regionUpdatable = sil => sil.update === update && sil.updateRegion === updateRegion &&
+    // 整张 update 每次都会把 _getColor 指回原装的预乘取色、删掉实例上的 colorAt* 覆盖。扩展换过
+    // 这几样的话，局部路径不做这一步，行为就和原来不一样了，所以也退回整张。
+    sil._getColor === __stockGetColorPremultiplied && __stockGetColorPremultiplied !== null &&
+    !Object.prototype.hasOwnProperty.call(sil, 'colorAtNearest') &&
+    !Object.prototype.hasOwnProperty.call(sil, 'colorAtLinear');
 
 /**
  * 原装的两个 `_getColor`（非预乘 / 预乘）。它们是 `Silhouette.js` 的模块私有函数，
@@ -202,6 +240,111 @@ const buildPyramid = plane => {
     plane.lh = lh;
     plane.lstride = lstride;
     plane.lwords = lwords;
+};
+
+/**
+ * 0 层的一块矩形变了，把金字塔各层对应的格子重算一遍（每格是下一层 2×2 个子格的 OR）。
+ * 只碰受影响的格子：画笔每帧新添的笔迹只占画布一小块，整座金字塔重建要扫全部像素。
+ * @param {object} plane 建好了金字塔的位平面。
+ * @param {number} x0 0 层左（含）。
+ * @param {number} y0 0 层上（含）。
+ * @param {number} x1 0 层右（含）。
+ * @param {number} y1 0 层下（含）。
+ */
+const patchPyramid = (plane, x0, y0, x1, y1) => {
+    const lw = plane.lw;
+    for (let k = 1; k < lw.length; k++) {
+        const pw = lw[k - 1];
+        const ph = plane.lh[k - 1];
+        const pStride = plane.lstride[k - 1];
+        const pWords = plane.lwords[k - 1];
+        const cStride = plane.lstride[k];
+        const cWords = plane.lwords[k];
+        x0 >>= 1; y0 >>= 1; x1 >>= 1; y1 >>= 1;
+        for (let cy = y0; cy <= y1; cy++) {
+            const r0 = (cy << 1) * pStride;
+            const hasR1 = (cy << 1) + 1 < ph;
+            const r1 = r0 + pStride;
+            const cRow = cy * cStride;
+            for (let cx = x0; cx <= x1; cx++) {
+                const px = cx << 1;
+                let bit = (pWords[r0 + (px >>> 5)] >>> (px & 31)) & 1;
+                if (px + 1 < pw) bit |= (pWords[r0 + ((px + 1) >>> 5)] >>> ((px + 1) & 31)) & 1;
+                if (hasR1) {
+                    bit |= (pWords[r1 + (px >>> 5)] >>> (px & 31)) & 1;
+                    if (px + 1 < pw) bit |= (pWords[r1 + ((px + 1) >>> 5)] >>> ((px + 1) & 31)) & 1;
+                }
+                const w = cRow + (cx >>> 5);
+                if (bit) cWords[w] |= 1 << (cx & 31);
+                else cWords[w] &= ~(1 << (cx & 31));
+            }
+        }
+    }
+};
+
+/**
+ * 剪影的一块矩形内容变了（`Silhouette#updateRegion`）：只重建这一块对应的位图字、膨胀位图的行和
+ * 两座金字塔上受影响的格子。结果和整张重建逐位相同（单测 gandi_perf_silhouette_region 比的就是这个）。
+ * @param {object} entry 缓存条目。
+ * @param {number} x 左。
+ * @param {number} y 上（数组行号）。
+ * @param {number} w 宽。
+ * @param {number} h 高。
+ */
+const patchEntry = (entry, x, y, w, h) => {
+    const W = entry.w;
+    const H = entry.h;
+    let x0 = Math.max(0, Math.floor(x));
+    let y0 = Math.max(0, Math.floor(y));
+    const x1 = Math.min(W - 1, Math.ceil(x + w) - 1);
+    const y1 = Math.min(H - 1, Math.ceil(y + h) - 1);
+    if (!(x0 <= x1) || !(y0 <= y1)) return;
+    const base = entry.base;
+    if (!base) return;
+    const data = entry.data;
+    const stride = base.stride;
+    const words = base.words;
+    // 0 层：按整字重算（一个字 32 列），字里落在矩形外的列也照数据重算一遍，结果不变。
+    const j0 = x0 >>> 5;
+    const j1 = x1 >>> 5;
+    for (let row = y0; row <= y1; row++) {
+        const rowWords = row * stride;
+        const src = row * W * 4;
+        for (let j = j0; j <= j1; j++) {
+            let word = 0;
+            const cEnd = Math.min(W, (j + 1) << 5);
+            for (let col = j << 5; col < cEnd; col++) {
+                if (data[src + (col * 4) + 3] > 0) word |= 1 << (col & 31);
+            }
+            words[rowWords + j] = word;
+        }
+    }
+    x0 = j0 << 5;
+    const wx1 = Math.min(W - 1, ((j1 + 1) << 5) - 1);
+    patchPyramid(base, x0, y0, wx1, y1);
+
+    const dil = entry.dilated;
+    if (!dil) return;
+    // 膨胀平面原点在 (-1, -1)：dil 的第 iy 行由 0 层第 iy-1、iy 两行决定，于是受影响的是 [y0, y1+1] 行。
+    // 整行按字重算（和 buildDilated 同一个式子），一行只有 stride 个字。
+    const dStride = dil.stride;
+    const dst = dil.words;
+    const dy1 = Math.min(dil.h - 1, y1 + 1);
+    for (let iy = y0; iy <= dy1; iy++) {
+        const yA = iy - 1;
+        const yB = iy;
+        const out = iy * dStride;
+        let prevOr = 0;
+        for (let j = 0; j < dStride; j++) {
+            let cur = 0;
+            if (j < stride) {
+                cur = (yA >= 0 ? words[(yA * stride) + j] : 0) | (yB < H ? words[(yB * stride) + j] : 0);
+            }
+            dst[out + j] = cur | (cur << 1) | (prevOr >>> 31);
+            prevOr = cur;
+        }
+    }
+    patchPyramid(dil, 0, y0, dil.w - 1, dy1);
 };
 
 /**
@@ -425,7 +568,8 @@ const makePlan = () => ({
 });
 
 /**
- * 全局剪影代次：任何一次 Silhouette#update 都会让它 +1。
+ * 全局剪影代次：任何一次 Silhouette#update / updateRegion 都会让它 +1。备忘录已改用每张剪影自己的
+ * 版本号（`_maskVersion`），这个只留给外面读。
  * @returns {number} 当前代次。
  */
 const silhouetteEpoch = () => __epoch;
@@ -433,6 +577,7 @@ const silhouetteEpoch = () => __epoch;
 module.exports = {
     MAX_LEVEL,
     silhouetteEpoch,
+    regionUpdatable,
     makePlan,
     fillPlan,
     fillColorPlan,
