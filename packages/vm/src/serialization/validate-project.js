@@ -16,6 +16,8 @@ const unpack = require('../third-party/scratch-parser/lib/unpack');
 const parse = require('../third-party/scratch-parser/lib/parse');
 const validate = require('../third-party/scratch-parser/lib/validate');
 const {MEDIA_VIDEO_FORMATS} = require('../util/media-costume');
+const {repairProjectJSON} = require('./repair-project');
+const {padEmptyCostumes} = require('./empty-costume');
 
 /** 校验期间顶替视频后缀的值：schema 认它就行，不会写进任何地方 */
 const MASK_FORMAT = 'png';
@@ -72,28 +74,53 @@ const maskMediaCostumes = json => {
 };
 
 /**
+ * 校验一次（带视频造型的遮盖）。同步。
+ * @param {object} json 解析好的作品 JSON
+ * @param {boolean} isSprite 按单个角色校验
+ * @returns {{error: *, validated: *}} 二选一
+ */
+const validateOnce = (json, isSprite) => {
+    const unmask = maskMediaCostumes(json);
+    let result = null;
+    try {
+        // 校验是同步的，回调在 validate 返回之前就调了；finally 保证过没过都放回去
+        validate(Boolean(isSprite), json, (validateError, validated) => {
+            result = validateError ? {error: validateError} : {validated};
+        });
+    } finally {
+        unmask();
+    }
+    return result;
+};
+
+/**
  * 解包、解析、校验一份作品或角色。出错时 reject 的值和 scratch-parser 的一样（解包 / 解析是
  * 字符串，校验是 {validationError, sb3Errors, sb2Errors}）。
+ *
+ * 第一次校验不过时先自动修复（repair-project.js）再校验一次：一个变量的值是 null 这类问题不该让
+ * 整份作品打不开。合法的作品第一次就过，不多走一遍修复。修了哪些地方在结果的第三项里。
  * @param {Buffer|ArrayBuffer|string} input sb2 / sb3 / sprite 的字节，或 JSON 字符串
  * @param {boolean} isSprite 按单个角色校验（true）还是按整份作品（false）
- * @returns {Promise<Array>} [校验过的 JSON 对象, zip（输入是 JSON 文本时为 null）]
+ * @returns {Promise<Array>} [校验过的 JSON 对象, zip（输入是 JSON 文本时为 null）, 修复记录（没修是空数组）]
  */
 const validateProjectInput = (input, isSprite) => new Promise((resolve, reject) => {
     unpack(input, isSprite, (unpackError, unpacked) => {
         if (unpackError) return reject(unpackError);
         parse(unpacked[0], (parseError, json) => {
             if (parseError) return reject(parseError);
-            const unmask = maskMediaCostumes(json);
             try {
-                // 校验是同步的，回调在 validate 返回之前就调了；finally 保证过没过都放回去
-                validate(Boolean(isSprite), json, (validateError, validated) => {
-                    if (validateError) return reject(validateError);
-                    resolve([validated, unpacked[1]]);
-                });
+                const first = validateOnce(json, isSprite);
+                if (!first.error) return resolve([first.validated, unpacked[1], []]);
+                const repairs = repairProjectJSON(json, Boolean(isSprite));
+                // 修复可能丢掉认不出的造型，空了要补占位造型，否则 minItems 照样拒收
+                if (padEmptyCostumes(json)) repairs.push({path: isSprite ? 'sprite' : 'targets', fix: 'costumes'});
+                if (repairs.length === 0) return reject(first.error);
+                const second = validateOnce(json, isSprite);
+                // 修完还过不了，报的是修复之后剩下的问题（更接近真正修不了的那处）
+                if (second.error) return reject(second.error);
+                resolve([second.validated, unpacked[1], repairs]);
             } catch (error) {
                 reject(error);
-            } finally {
-                unmask();
             }
         });
     });

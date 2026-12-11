@@ -60,6 +60,7 @@ import {TitleResizeHandle, useTitleWidth} from '@/ui/TitleResize';
 import {previewing, setPreviewDirtyHooks} from '@/history/preview';
 import {ensureProjectKey} from '@/history/local';
 import {openHistory} from '@/history/open';
+import LoadFailed, {type LoadFailure} from '@/history/LoadFailed';
 import CollabButton from '@/collab/ui/CollabButton';
 import LocalMcpStatus from '@/agent/LocalMcpStatus';
 import {resumeLocalMcp} from '@/agent/localMcp';
@@ -286,6 +287,8 @@ const App: React.FC = () => {
         title: string;
         progress: {loaded: number; total: number} | null;
     } | null>(null);
+    // 作品打不开：盖一页出路（history/LoadFailed）
+    const [loadFailure, setLoadFailure] = useState<LoadFailure | null>(null);
     // 宿主要交作品过来：第一帧就盖加载界面，直到作品装好或宿主说失败。
     const hostPhase = useSyncExternalStore(hostLoad.subscribe, hostLoad.get);
     useEffect(() => hostLoad.attach(), []);
@@ -448,9 +451,19 @@ const App: React.FC = () => {
                 hostLoad.done();
             })
             .catch((err: Error) => {
-                toast.error(i18nT('打开失败：{message}', {message: err.message}));
-                // 宿主交来的作品装不进来：失败原因留在加载界面上，不露出一个空编辑器。
-                hostLoad.fail(i18nT('作品载入失败：{message}', {message: err.message}));
+                const message = String(err?.message ?? err);
+                // 打不开就给一页出路（下载原文件、从版本历史打开），不是一行红字。修得好的坏数据 VM 已经修了，
+                // 走到这里的是真修不了的。原来的作品还在（校验阶段就失败，VM 没清）才能「返回编辑器」。
+                const hosted = hostLoad.get().phase !== 'idle';
+                let intact = false;
+                try {
+                    intact = !hosted && !!engine.vm.runtime.getTargetForStage();
+                } catch {
+                    intact = false;
+                }
+                setLoadFailure({file, name: file.name.replace(/\.sb3$/i, ''), message, dismissable: intact});
+                // 宿主交来的作品装不进来：编辑器保持盖住，不露出一个空编辑器。
+                hostLoad.fail(i18nT('作品载入失败：{message}', {message}));
                 // 状态提示不能吞掉失败：宿主靠这个 Promise 确认文档是否真正装载。
                 throw err;
             })
@@ -1050,9 +1063,19 @@ const App: React.FC = () => {
                     <FollowOverlay />
                     {/* 协作评论：画面上的图钉、讨论串浮卡、提醒 */}
                     <CommentsLayer />
-                    {hostPhase.phase === 'failed' ? (
-                        // 宿主交来的作品没载入成功：原因显示在加载界面上，编辑器保持盖住（里面只是一个空作品）。
-                        <Loader title={i18nT('作品载入失败')} message={hostPhase.message} error />
+                    {loadFailure || hostPhase.phase === 'failed' ? (
+                        // 宿主那边就失败了（作品没下载下来）时没有文件，照样给版本历史，按作品名找
+                        <LoadFailed
+                            failure={loadFailure ?? {file: null, name: title,
+                                message: hostPhase.phase === 'failed' ? hostPhase.message : ''}}
+                            onClose={() => setLoadFailure(null)}
+                            onOpened={opened => {
+                                setLoadFailure(null);
+                                dirty.reset();
+                                if (opened) setTitle(opened);
+                                hostLoad.done();
+                            }}
+                        />
                     ) : loading ? (
                         <Loader title={loading.title} progress={loading.progress} />
                     ) : hostPhase.phase === 'waiting' ? (

@@ -602,8 +602,10 @@ const serializeSound = function (sound) {
 // variables or lists. This will cause make the project unusable after exporting without JSON editing
 // as it will fail validation in scratch-parser.
 // To avoid this, we'll convert those objects to strings before saving them.
+// NaN / Infinity 也不安全：JSON.stringify 把它们写成 null，下次打开就过不了校验（除以 0 存一次作品就坏了）。
+// 换成字符串 'NaN' / 'Infinity'，Scratch 里读出来和原来一样。
 const isVariableValueSafeForJSON = value => (
-    typeof value === 'number' ||
+    (typeof value === 'number' && Number.isFinite(value)) ||
     typeof value === 'string' ||
     typeof value === 'boolean'
 );
@@ -658,7 +660,9 @@ const serializeVariables = function (variables) {
         }
 
         // otherwise should be a scalar type
-        obj.variables[varId] = [v.name, makeSafeForJSON(v.value)];
+        // 普通变量的值不能是数组：makeSafeForJSON 会把数组原样放过（那是给列表用的），存出去就是一份打不开的作品。
+        // 扩展往变量里塞数组 / 对象时存成 JSON 文字，内容不丢（和读档时的 repair-project 同一个规矩）。
+        obj.variables[varId] = [v.name, Array.isArray(v.value) ? JSON.stringify(makeSafeForJSON(v.value)) : makeSafeForJSON(v.value)];
         // only scalar vars have the potential to be cloud vars
         if (v.isCloud) obj.variables[varId].push(true);
     }

@@ -44,7 +44,7 @@
     "src/debug/rules.ts:304"
   ],
   " 等": [
-    "src/App.tsx:413",
+    "src/App.tsx:416",
     "src/library/library.ts:668",
     "src/sound2/io/blocksIn.ts:549"
   ],
@@ -523,7 +523,7 @@
     "src/blocks/snippetMenu.ts:142"
   ],
   "Schema 导出失败：{message}": [
-    "src/App.tsx:931"
+    "src/App.tsx:944"
   ],
   "Scratch 2020 年愚人节的彩蛋": [
     "src/themes/CatPage.tsx:106"
@@ -777,7 +777,7 @@
     "src/blocks/expandableBlocks.ts:1573"
   ],
   "{hits} 块": [
-    "src/panels/ToolboxPanel.tsx:1351"
+    "src/panels/ToolboxPanel.tsx:1366"
   ],
   "{images} 张图片": [
     "src/library/LibraryDetails.tsx:263"
@@ -1139,7 +1139,7 @@
     "src/particles/PlayBar.tsx:82"
   ],
   "{n} 个素材因重名已自动改名": [
-    "src/vm/engine.ts:1233"
+    "src/vm/engine.ts:1331"
   ],
   "{n} 个线程": [
     "src/debug/f3/overlay.ts:766"
@@ -1173,7 +1173,7 @@
     "src/datapanel/summary.ts:42"
   ],
   "{n} 个预装扩展安装失败：{names}": [
-    "src/vm/engine.ts:1333"
+    "src/vm/engine.ts:1431"
   ],
   "{n} 人在线": [
     "src/collab/comments/ChatFloat.tsx:229"
@@ -2163,7 +2163,8 @@
   ],
   "下载": [
     "src/files/FileMedia.tsx:150",
-    "src/history/Recovery.tsx:152",
+    "src/history/LoadFailed.tsx:148",
+    "src/history/Recovery.tsx:159",
     "src/sound2/ui/AudioFilePreview.tsx:94"
   ],
   "下载 .sb3": [
@@ -2181,6 +2182,9 @@
   "下载中…": [
     "src/paint2/ui/FontPicker.tsx:71"
   ],
+  "下载原文件": [
+    "src/history/LoadFailed.tsx:116"
+  ],
   "下载失败": [
     "src/sound2/ui/SoundfontDialog.tsx:224"
   ],
@@ -2194,7 +2198,7 @@
     "src/paint2/ui/FontPicker.tsx:74"
   ],
   "下载当前作品": [
-    "src/history/Recovery.tsx:135"
+    "src/history/Recovery.tsx:142"
   ],
   "下载模板": [
     "src/themes/CatPage.tsx:211"
@@ -2724,7 +2728,7 @@
   "云端": [
     "src/history/HistoryPanel.tsx:34",
     "src/history/HistoryPanel.tsx:202",
-    "src/history/Recovery.tsx:116"
+    "src/history/Recovery.tsx:79"
   ],
   "云背包": [
     "src/apps/backpack/CloudBackpack.tsx:764",
@@ -3104,7 +3108,7 @@
     "src/animation/Graph.tsx:1307"
   ],
   "从电脑中打开": [
-    "src/App.tsx:890"
+    "src/App.tsx:903"
   ],
   "从示例开始": [
     "src/tilemap/editor/NewMap.tsx:121"
@@ -3429,7 +3433,7 @@
     "src/library/exportAssets.ts:89",
     "src/library/exportAssets.ts:91",
     "src/ui/SettingsDialog.tsx:75",
-    "src/vm/engine.ts:1481"
+    "src/vm/engine.ts:1580"
   ],
   "作品中仍在使用插值积木": [
     "src/extensions/library.ts:227"
@@ -3457,19 +3461,22 @@
     "src/ui/ExportDialog.tsx:257"
   ],
   "作品名字": [
-    "src/App.tsx:961"
+    "src/App.tsx:974"
   ],
   "作品尚未加载完成时发生错误。请从下方版本中选择一个重新打开。": [
-    "src/history/Recovery.tsx:126"
+    "src/history/Recovery.tsx:133"
   ],
   "作品尚未就绪": [
-    "src/App.tsx:574"
+    "src/App.tsx:587"
   ],
   "作品已被整体替换（导入或回退），请重新进入": [
     "src/collab/ui/CollabPanel.tsx:46"
   ],
   "作品帧率 · 点击修改": [
     "src/ui/StageControls.tsx:136"
+  ],
+  "作品打不开": [
+    "src/history/LoadFailed.tsx:103"
   ],
   "作品文件": [
     "src/files/icons/glyphs.ts:144"
@@ -3479,7 +3486,7 @@
     "src/ui/barEntries.ts:79"
   ],
   "作品未丢失，已保存为版本「编辑器出错时的作品」。可重新打开编辑器继续编辑。": [
-    "src/history/Recovery.tsx:124"
+    "src/history/Recovery.tsx:131"
   ],
   "作品未运行，或尚未录制。": [
     "src/debug/DebugPanel.tsx:1025"
@@ -3504,17 +3511,19 @@
     "src/collab/ui/CollabPanel.tsx:33"
   ],
   "作品载入失败": [
-    "src/App.tsx:1055",
     "src/client/hostLoad.ts:32"
   ],
   "作品载入失败：{message}": [
-    "src/App.tsx:453"
+    "src/App.tsx:466"
   ],
   "作品运行状态，以及最近修改积木的角色": [
     "src/agent/AIPane.tsx:162"
   ],
   "作品里全部造型、声音和文件": [
     "src/ui/barEntries.ts:53"
+  ],
+  "作品里有 {n} 处数据损坏，已自动修复，保存一次即可": [
+    "src/vm/engine.ts:1318"
   ],
   "作品里还没有列表": [
     "src/datapanel/v2/DataPanel2.tsx:438",
@@ -3596,7 +3605,7 @@
     "src/ui/AboutPane.tsx:16"
   ],
   "使用此版本重新打开": [
-    "src/history/Recovery.tsx:155"
+    "src/history/Recovery.tsx:162"
   ],
   "使用测试账号登录协作。测试账号仅在此协作服务中有效。": [
     "src/collab/ui/CollabPanel.tsx:216"
@@ -3659,7 +3668,7 @@
     "src/engine/pages/fx/ScenePanel.tsx:20"
   ],
   "保存": [
-    "src/App.tsx:904",
+    "src/App.tsx:917",
     "src/collab/comments/ChatFloat.tsx:154",
     "src/collab/comments/Comments.tsx:73",
     "src/collab/ui/CollabPanel.tsx:630",
@@ -3715,7 +3724,7 @@
     "src/history/HistoryPanel.tsx:406"
   ],
   "保存到电脑": [
-    "src/App.tsx:911",
+    "src/App.tsx:924",
     "src/themes/sounds.ts:34"
   ],
   "保存后返回预览": [
@@ -3740,8 +3749,8 @@
     "src/sound2/ui/SoundEditor.tsx:1597"
   ],
   "保存失败：{message}": [
-    "src/App.tsx:561",
-    "src/App.tsx:597",
+    "src/App.tsx:574",
+    "src/App.tsx:610",
     "src/blocks/CustomBlockDialog.tsx:672",
     "src/paint2/ui/CostumeEditor.tsx:1121",
     "src/sound2/ui/SoundEditor.tsx:908"
@@ -5016,13 +5025,14 @@
     "src/engine/ErrorBoundary.tsx:71"
   ],
   "出错信息": [
-    "src/history/Recovery.tsx:162"
+    "src/history/LoadFailed.tsx:158",
+    "src/history/Recovery.tsx:169"
   ],
   "出错提示": [
     "src/themes/sounds.ts:35"
   ],
   "出错时的作品": [
-    "src/history/Recovery.tsx:134"
+    "src/history/Recovery.tsx:141"
   ],
   "击弦古钢琴": [
     "src/sound2/audio/soundfont.ts:135"
@@ -5698,7 +5708,7 @@
     "src/sound2/ui/SoundList.tsx:1223"
   ],
   "删除文件夹「{name}」": [
-    "src/vm/tree.ts:1039"
+    "src/vm/tree.ts:1048"
   ],
   "删除文件夹「{p}」及其中的 {n} 条声音？": [
     "src/sound2/ui/SoundList.tsx:1229",
@@ -5910,7 +5920,8 @@
     "src/datapanel/v2/Inspector.tsx:332"
   ],
   "刷新页面": [
-    "src/history/Recovery.tsx:138"
+    "src/history/LoadFailed.tsx:133",
+    "src/history/Recovery.tsx:145"
   ],
   "刷标签  T": [
     "src/tilemap/editor/Toolbar.tsx:119"
@@ -6808,11 +6819,11 @@
     "src/particles/Inspector.tsx:48"
   ],
   "发布": [
-    "src/App.tsx:983",
+    "src/App.tsx:996",
     "src/collab/ui/CollabPanel.tsx:38",
     "src/history/HistoryPanel.tsx:35",
     "src/history/HistoryPanel.tsx:45",
-    "src/history/Recovery.tsx:116"
+    "src/history/Recovery.tsx:79"
   ],
   "发布 {version}": [
     "src/history/preview.ts:169",
@@ -7639,7 +7650,7 @@
     "src/files/gandiFiles.ts:99",
     "src/panels/sprites/treeOps.ts:335",
     "src/panels/sprites/treeOps.ts:350",
-    "src/vm/tree.ts:1207"
+    "src/vm/tree.ts:1216"
   ],
   "名称和位置将保留": [
     "src/scenes/ScenesPanel.tsx:589"
@@ -7900,7 +7911,7 @@
     "src/collab/comments/Comments.tsx:252"
   ],
   "回收站": [
-    "src/App.tsx:922",
+    "src/App.tsx:935",
     "src/trash/TrashDialog.tsx:110"
   ],
   "回收站为空": [
@@ -9898,7 +9909,7 @@
     "src/library/LibraryPanel.tsx:832"
   ],
   "导出积木 Schema (开发)": [
-    "src/App.tsx:926"
+    "src/App.tsx:939"
   ],
   "导出积木为 PNG": [
     "src/blocks/snippetMenu.ts:152"
@@ -11076,7 +11087,7 @@
     "src/sound2/ui/SoundEditor.tsx:2097"
   ],
   "已导出 {count} 种积木的 Schema": [
-    "src/App.tsx:930"
+    "src/App.tsx:943"
   ],
   "已导出 {length} 条分轨": [
     "src/sound2/ui/SoundEditor.tsx:2798"
@@ -11922,11 +11933,11 @@
     "src/debug/DebugPanel.tsx:44"
   ],
   "引擎启动失败：{message}": [
-    "src/App.tsx:533"
+    "src/App.tsx:546"
   ],
   "引擎尚未就绪": [
-    "src/App.tsx:476",
-    "src/App.tsx:585"
+    "src/App.tsx:489",
+    "src/App.tsx:598"
   ],
   "引擎物体、物理、光照": [
     "src/collab/ui/CollabPanel.tsx:32"
@@ -12431,11 +12442,11 @@
     "src/tour/live.tsx:63"
   ],
   "快捷添加积木": [
-    "src/panels/ToolboxPanel.tsx:1370",
+    "src/panels/ToolboxPanel.tsx:1385",
     "src/quickadd/QuickAdd.tsx:637"
   ],
   "快捷添加积木（或按鼠标中键）": [
-    "src/panels/ToolboxPanel.tsx:1369"
+    "src/panels/ToolboxPanel.tsx:1384"
   ],
   "快捷键": [
     "src/debug/f3/EditUI.tsx:234",
@@ -12847,7 +12858,7 @@
     "src/ui/keymap.ts:192"
   ],
   "打开「{name}」之前": [
-    "src/App.tsx:439"
+    "src/App.tsx:442"
   ],
   "打开作品": [
     "src/plugins/editorContext.ts:319"
@@ -12867,8 +12878,7 @@
     "src/panels/sprites/menus.tsx:748"
   ],
   "打开失败：{message}": [
-    "src/App.tsx:451",
-    "src/App.tsx:895"
+    "src/App.tsx:908"
   ],
   "打开失败：{reason}": [
     "src/apps/backpack/CloudBackpack.tsx:805"
@@ -12876,6 +12886,9 @@
   "打开子动画机": [
     "src/animation/Graph.tsx:835",
     "src/animation/MachineMode.tsx:324"
+  ],
+  "打开此版本": [
+    "src/history/LoadFailed.tsx:151"
   ],
   "打开版本历史": [
     "src/dock/PanelBoundary.tsx:63"
@@ -12979,8 +12992,8 @@
     "src/panels/sprites/treeOps.ts:287",
     "src/panels/sprites/useCodeFiles.ts:292",
     "src/panels/sprites/useCodeFiles.ts:354",
-    "src/vm/tree.ts:683",
-    "src/vm/tree.ts:1149"
+    "src/vm/tree.ts:692",
+    "src/vm/tree.ts:1158"
   ],
   "扩展网址或 ID": [
     "src/extensions/ExtensionLibrary.tsx:464"
@@ -13781,7 +13794,7 @@
   ],
   "按默认顺序排列": [
     "src/panels/sprites/menus.tsx:205",
-    "src/vm/tree.ts:1312"
+    "src/vm/tree.ts:1321"
   ],
   "挡光": [
     "src/tilemap/editor/Inspector.tsx:233",
@@ -14097,7 +14110,7 @@
     "src/sound2/ui/AudioBrowser.tsx:151"
   ],
   "搜索": [
-    "src/App.tsx:1013",
+    "src/App.tsx:1026",
     "src/libraries/LibraryPicker.tsx:378",
     "src/library/PickDialog.tsx:368",
     "src/particles/CodeReference.tsx:141",
@@ -14160,8 +14173,8 @@
     "src/animation/Graph.tsx:128"
   ],
   "搜索积木": [
-    "src/panels/ToolboxPanel.tsx:1340",
-    "src/panels/ToolboxPanel.tsx:1341"
+    "src/panels/ToolboxPanel.tsx:1355",
+    "src/panels/ToolboxPanel.tsx:1356"
   ],
   "搜索积木、角色、变量…支持拼音": [
     "src/search/SearchPalette.tsx:829"
@@ -14187,7 +14200,7 @@
     "src/sound2/ui/AudioBrowser.tsx:152"
   ],
   "搜索（Ctrl+F）": [
-    "src/App.tsx:1012"
+    "src/App.tsx:1025"
   ],
   "搭配单音模式和 60 毫秒滑音可得到 303 的 acid 音色；将共振调回 2 则变为普通贝斯。": [
     "src/sound2/model/presets.ts:216"
@@ -14428,7 +14441,8 @@
     "src/dock/DockView.tsx:662"
   ],
   "收起出错信息": [
-    "src/history/Recovery.tsx:162"
+    "src/history/LoadFailed.tsx:158",
+    "src/history/Recovery.tsx:169"
   ],
   "收起到「{here}」顶栏": [
     "src/dock/DockRoot.tsx:1051",
@@ -14525,7 +14539,7 @@
     "src/panels/sprites/treeOps.ts:325",
     "src/panels/sprites/treeOps.ts:343",
     "src/panels/sprites/treeOps.ts:376",
-    "src/vm/tree.ts:997"
+    "src/vm/tree.ts:1006"
   ],
   "改回跟着轨道": [
     "src/sound2/ui/ArrangeView.tsx:483"
@@ -14550,7 +14564,7 @@
     "src/tilemap/editor/Inspector.tsx:180"
   ],
   "改文件夹样式 {name}": [
-    "src/vm/tree.ts:868"
+    "src/vm/tree.ts:877"
   ],
   "改用系统键盘": [
     "src/ui/numpad.tsx:265",
@@ -14843,7 +14857,7 @@
     "src/panels/BlocksPanel.tsx:643"
   ],
   "文件": [
-    "src/App.tsx:861",
+    "src/App.tsx:874",
     "src/debug/DebugPanel.tsx:783",
     "src/dock/LayoutBar.tsx:376",
     "src/files/FileMedia.tsx:45",
@@ -15072,7 +15086,7 @@
     "src/sound2/audio/soundfont.ts:162"
   ],
   "新作品": [
-    "src/App.tsx:864"
+    "src/App.tsx:877"
   ],
   "新作品预装扩展": [
     "src/ui/PreinstallExtensions.tsx:42",
@@ -15129,10 +15143,11 @@
     "src/sound2/ui/SoundList.tsx:782"
   ],
   "新建作品": [
+    "src/history/LoadFailed.tsx:130",
     "src/plugins/editorContext.ts:325"
   ],
   "新建作品将放弃当前作品，是否继续？": [
-    "src/App.tsx:872"
+    "src/App.tsx:885"
   ],
   "新建作品时自动安装，不影响打开已有作品": [
     "src/ui/SettingsDialog.tsx:798"
@@ -15168,7 +15183,7 @@
     "src/files/gandiFiles.ts:458"
   ],
   "新建失败：{message}": [
-    "src/App.tsx:885"
+    "src/App.tsx:898"
   ],
   "新建子动画机": [
     "src/animation/Graph.tsx:821"
@@ -15217,7 +15232,7 @@
     "src/library/library.ts:309"
   ],
   "新建文件夹「{name}」": [
-    "src/vm/tree.ts:848"
+    "src/vm/tree.ts:857"
   ],
   "新建文件夹并移入": [
     "src/engine/CostumeTree.tsx:191",
@@ -15596,7 +15611,7 @@
     "src/files/imageFiles.ts:28"
   ],
   "无法将当前作品保存为版本（{message}）。请先下载当前作品，再重新打开。": [
-    "src/history/Recovery.tsx:125"
+    "src/history/Recovery.tsx:132"
   ],
   "无法将当前内容保存为组件": [
     "src/paint2/ui/ComponentsPanel.tsx:100"
@@ -16683,7 +16698,7 @@
     "src/paint/GifTimeline.tsx:142"
   ],
   "未保存的更改可能会丢失。": [
-    "src/App.tsx:843"
+    "src/App.tsx:856"
   ],
   "未保存：{error}": [
     "src/particles/sources.tsx:152"
@@ -16719,8 +16734,9 @@
     "src/library/exportAssets.ts:49"
   ],
   "未命名作品": [
-    "src/App.tsx:297",
-    "src/App.tsx:882",
+    "src/App.tsx:300",
+    "src/App.tsx:895",
+    "src/history/LoadFailed.tsx:128",
     "src/restore/store.ts:86"
   ],
   "未命名协作": [
@@ -16893,7 +16909,7 @@
   ],
   "本机": [
     "src/history/HistoryPanel.tsx:33",
-    "src/history/Recovery.tsx:116",
+    "src/history/Recovery.tsx:79",
     "src/paint2/ui/FontPicker.tsx:32",
     "src/paint2/ui/FontPicker.tsx:121",
     "src/ui/FontSelect.tsx:29"
@@ -17125,7 +17141,7 @@
     "src/tilemap/editor/Toolbar.tsx:438"
   ],
   "查看文档": [
-    "src/vm/engine.ts:1379"
+    "src/vm/engine.ts:1477"
   ],
   "查看更新": [
     "src/ui/DesktopUpdateDialog.tsx:193"
@@ -17194,7 +17210,7 @@
   ],
   "标记颜色": [
     "src/panels/sprites/menus.tsx:393",
-    "src/vm/tree.ts:898"
+    "src/vm/tree.ts:907"
   ],
   "标题": [
     "src/debug/f3/EditUI.tsx:499"
@@ -17499,13 +17515,14 @@
     "src/files/FileSearchDialog.tsx:199"
   ],
   "正在上传素材 {loaded}/{total}…": [
-    "src/App.tsx:1066"
+    "src/App.tsx:1089"
   ],
   "正在下载 {version}…": [
     "src/ui/DesktopUpdateDialog.tsx:159"
   ],
   "正在下载…": [
-    "src/history/Recovery.tsx:152"
+    "src/history/LoadFailed.tsx:148",
+    "src/history/Recovery.tsx:159"
   ],
   "正在下载作品…": [
     "src/client/hostLoad.ts:31"
@@ -17523,7 +17540,7 @@
     "src/history/HistoryPanel.tsx:400"
   ],
   "正在保存到电脑…": [
-    "src/App.tsx:547"
+    "src/App.tsx:560"
   ],
   "正在修改": [
     "src/agent/LocalMcpStatus.tsx:22"
@@ -17562,7 +17579,7 @@
     "src/particles/CodeEditor.tsx:212"
   ],
   "正在加载协作里的作品": [
-    "src/App.tsx:329"
+    "src/App.tsx:332"
   ],
   "正在加载素材 {loaded}/{total}…": [
     "src/ui/Loader.tsx:42"
@@ -17610,7 +17627,7 @@
     "src/collab/ui/CollabPanel.tsx:380"
   ],
   "正在开启协作": [
-    "src/App.tsx:329"
+    "src/App.tsx:332"
   ],
   "正在录制…": [
     "src/debug/DebugPanel.tsx:771"
@@ -17625,12 +17642,13 @@
     "src/agent/LocalMcpStatus.tsx:22"
   ],
   "正在打包…": [
-    "src/history/Recovery.tsx:135",
+    "src/history/Recovery.tsx:142",
     "src/library/exportAssets.ts:240",
     "src/ui/ExportDialog.tsx:572"
   ],
   "正在打开…": [
-    "src/history/Recovery.tsx:155",
+    "src/history/LoadFailed.tsx:151",
+    "src/history/Recovery.tsx:162",
     "src/paint2/ui/CostumeEditor.tsx:515",
     "src/sound2/ui/SoundEditor.tsx:2921",
     "src/sound2/ui/SoundEditor.tsx:2923"
@@ -17639,10 +17657,10 @@
     "src/apps/backpack/CloudBackpack.tsx:521"
   ],
   "正在打开作品": [
-    "src/App.tsx:442"
+    "src/App.tsx:445"
   ],
   "正在把作品存成一个版本…": [
-    "src/history/Recovery.tsx:123"
+    "src/history/Recovery.tsx:130"
   ],
   "正在拉取到本地并关闭…": [
     "src/collab/ui/CollabPanel.tsx:691"
@@ -17663,7 +17681,7 @@
     "src/agent/LocalMcpStatus.tsx:22"
   ],
   "正在新建作品": [
-    "src/App.tsx:876"
+    "src/App.tsx:889"
   ],
   "正在查看": [
     "src/agent/LocalMcpStatus.tsx:22"
@@ -17675,7 +17693,7 @@
     "src/history/HistoryPanel.tsx:523"
   ],
   "正在检查作品": [
-    "src/App.tsx:329"
+    "src/App.tsx:332"
   ],
   "正在检查更新…": [
     "src/ui/DesktopUpdateDialog.tsx:156"
@@ -17728,7 +17746,8 @@
     "src/collab/ui/CollabPanel.tsx:483",
     "src/history/dialogs.tsx:130",
     "src/history/HistoryPanel.tsx:594",
-    "src/history/Recovery.tsx:144"
+    "src/history/LoadFailed.tsx:140",
+    "src/history/Recovery.tsx:151"
   ],
   "正在读取云端版本…": [
     "src/history/HistoryPanel.tsx:592"
@@ -17767,7 +17786,7 @@
     "src/ui/DesktopUpdateDialog.tsx:52"
   ],
   "正在连接协作": [
-    "src/App.tsx:329"
+    "src/App.tsx:332"
   ],
   "正在连接本机 CLI…": [
     "src/agent/localMcp.ts:113"
@@ -17779,10 +17798,10 @@
     "src/history/PreviewBar.tsx:31"
   ],
   "正在预览旧版本": [
-    "src/App.tsx:578"
+    "src/App.tsx:591"
   ],
   "正在预览旧版本，无法保存。请先「回到当前」或「还原到此版本」": [
-    "src/App.tsx:182"
+    "src/App.tsx:183"
   ],
   "正常": [
     "src/debug/f3/sources.ts:278",
@@ -17825,7 +17844,7 @@
     "src/codemode/messages.ts:43"
   ],
   "此为角色文件夹": [
-    "src/vm/tree.ts:374"
+    "src/vm/tree.ts:383"
   ],
   "此代码无法还原为原积木": [
     "src/codemode/pageDoc.ts:274",
@@ -17841,7 +17860,8 @@
     "src/history/cloud.ts:84"
   ],
   "此作品暂无版本": [
-    "src/history/Recovery.tsx:145"
+    "src/history/LoadFailed.tsx:141",
+    "src/history/Recovery.tsx:152"
   ],
   "此修复暂不可用；请在积木视图中创建变量，或重新检查诊断": [
     "src/codemode/languageServices.ts:468"
@@ -17966,7 +17986,7 @@
     "src/engine/CostumeTree.tsx:340"
   ],
   "此文件夹用于存放舞台的背景或声音": [
-    "src/vm/tree.ts:374"
+    "src/vm/tree.ts:383"
   ],
   "此条目不含参数，不能使用 %1 等参数位": [
     "src/blocks/blockText.ts:132"
@@ -18083,8 +18103,8 @@
     "src/panels/sprites/treeMove.ts:207",
     "src/panels/sprites/treeMove.ts:218",
     "src/panels/sprites/treeMove.ts:275",
-    "src/vm/tree.ts:1124",
-    "src/vm/tree.ts:1163"
+    "src/vm/tree.ts:1133",
+    "src/vm/tree.ts:1172"
   ],
   "步/秒": [
     "src/debug/f3/sources.ts:311"
@@ -19274,7 +19294,7 @@
     "src/tilemap/editor/Toolbar.tsx:398"
   ],
   "清空 (Esc)": [
-    "src/panels/ToolboxPanel.tsx:1358"
+    "src/panels/ToolboxPanel.tsx:1373"
   ],
   "清空后将无法恢复": [
     "src/trash/TrashDialog.tsx:157"
@@ -19687,8 +19707,9 @@
     "src/animation/ClipMode.tsx:230"
   ],
   "版本历史": [
-    "src/App.tsx:917",
-    "src/history/Recovery.tsx:142",
+    "src/App.tsx:930",
+    "src/history/LoadFailed.tsx:138",
+    "src/history/Recovery.tsx:149",
     "src/panels/registry.tsx:214",
     "src/tour/live.tsx:65",
     "src/ui/barEntries.ts:70"
@@ -20725,7 +20746,7 @@
     "src/themes/ThemePanel.tsx:609"
   ],
   "积木栏加载失败：{error}": [
-    "src/panels/ToolboxPanel.tsx:1307"
+    "src/panels/ToolboxPanel.tsx:1322"
   ],
   "积木栏已从工作区中独立出来。如需保留原有方式，可切换至经典布局。": [
     "src/tour/steps.ts:54"
@@ -20742,7 +20763,7 @@
   "积木栏设置": [
     "src/blocks/ToolboxSettings.tsx:389",
     "src/blocks/ToolboxSettings.tsx:391",
-    "src/panels/ToolboxPanel.tsx:1387"
+    "src/panels/ToolboxPanel.tsx:1402"
   ],
   "积木用到的变量或列表在本角色和舞台上都不存在": [
     "src/lint/rules/undefinedVariables.ts:17"
@@ -20888,8 +20909,8 @@
     "src/panels/sprites/treeOps.ts:171",
     "src/panels/sprites/treeOps.ts:208",
     "src/panels/sprites/treeOps.ts:229",
-    "src/vm/tree.ts:1023",
-    "src/vm/tree.ts:1135"
+    "src/vm/tree.ts:1032",
+    "src/vm/tree.ts:1144"
   ],
   "移动 {name} 到…": [
     "src/panels/sprites/MoveToDialog.tsx:84"
@@ -21376,7 +21397,7 @@
     "src/ui/barEntries.ts:49"
   ],
   "粒子 · {name}": [
-    "src/App.tsx:778"
+    "src/App.tsx:791"
   ],
   "粒子 · {n} 层": [
     "src/library/bits.tsx:127"
@@ -21912,7 +21933,7 @@
     "src/ui/SettingsDialog.tsx:371"
   ],
   "编辑器出错了": [
-    "src/history/Recovery.tsx:121"
+    "src/history/Recovery.tsx:128"
   ],
   "编辑器出错时的作品": [
     "src/history/Recovery.tsx:52"
@@ -21924,7 +21945,7 @@
     "src/files/mediaOpen.ts:174"
   ],
   "编辑器已关闭": [
-    "src/App.tsx:505"
+    "src/App.tsx:518"
   ],
   "编辑器的其余部分不受影响，作品未丢失。": [
     "src/dock/PanelBoundary.tsx:65"
@@ -22467,7 +22488,7 @@
   ],
   "舞台": [
     "src/agent/activity.ts:84",
-    "src/App.tsx:657",
+    "src/App.tsx:670",
     "src/apps/backpack/payloads.ts:243",
     "src/collab/ui/CollabButton.tsx:379",
     "src/datapanel/Detail.tsx:53",
@@ -23382,8 +23403,8 @@
     "src/debug/glow.ts:548"
   ],
   "设置": [
-    "src/App.tsx:1021",
-    "src/App.tsx:1022",
+    "src/App.tsx:1034",
+    "src/App.tsx:1035",
     "src/input/InputPanel.tsx:640",
     "src/input/InputPanel.tsx:940",
     "src/tilemap/editor/Layers.tsx:191",
@@ -24567,6 +24588,9 @@
   "返回编曲台": [
     "src/sound2/ui/PianoRoll.tsx:2675"
   ],
+  "返回编辑器": [
+    "src/history/LoadFailed.tsx:110"
+  ],
   "返回规则": [
     "src/tilemap/editor/PaintBox.tsx:908"
   ],
@@ -24590,12 +24614,12 @@
     "src/sound2/ui/SoundEditor.tsx:3400"
   ],
   "返回首页": [
-    "src/App.tsx:828",
-    "src/App.tsx:829",
-    "src/App.tsx:844"
+    "src/App.tsx:841",
+    "src/App.tsx:842",
+    "src/App.tsx:857"
   ],
   "返回首页？": [
-    "src/App.tsx:842"
+    "src/App.tsx:855"
   ],
   "还原": [
     "src/dock/DockRoot.tsx:1108",
@@ -24814,7 +24838,7 @@
     "src/sound2/ui/SoundList.tsx:1413"
   ],
   "这个部署没有配置官方扩展服务。": [
-    "src/App.tsx:415"
+    "src/App.tsx:418"
   ],
   "这个音频无法在当前浏览器解码，可下载原文件。": [
     "src/sound2/ui/AudioFilePreview.tsx:119"
@@ -24846,6 +24870,9 @@
   ],
   "这份代码使用了「高级数据结构」语法，但作品中尚未安装该扩展": [
     "src/quickadd/dslInsert.ts:92"
+  ],
+  "这份作品文件已损坏，无法自动修复。可以从下面的版本中选一个打开，或者下载原文件留存。": [
+    "src/history/LoadFailed.tsx:105"
   ],
   "这份音频有未保存的修改。": [
     "src/sound2/ui/SoundEditor.tsx:922"
@@ -25033,7 +25060,7 @@
   "选一个角色": [
     "src/animation/AnimRoot.tsx:48",
     "src/animation/importers.ts:575",
-    "src/App.tsx:688",
+    "src/App.tsx:701",
     "src/engine/EditorHost.tsx:51"
   ],
   "选一个触屏控件": [
@@ -25790,7 +25817,7 @@
     "src/dock/PanelBoundary.tsx:62"
   ],
   "重新打开编辑器": [
-    "src/history/Recovery.tsx:130"
+    "src/history/Recovery.tsx:137"
   ],
   "重新拍一张": [
     "src/datapanel/v2/DataPanel2.tsx:406"

@@ -21,7 +21,7 @@ import type {Version} from './types';
 import './recovery.css';
 import {allowTakeOut} from '@/client/sourcePolicy';
 
-const download = (bytes: ArrayBuffer | Blob, name: string): void => {
+export const download = (bytes: ArrayBuffer | Blob, name: string): void => {
     if (!allowTakeOut()) {
         return;
     }
@@ -36,7 +36,7 @@ const download = (bytes: ArrayBuffer | Blob, name: string): void => {
     window.setTimeout(() => URL.revokeObjectURL(url), 5000);
 };
 
-const when = (at: number): string => new Date(at).toLocaleString(undefined, {
+export const when = (at: number): string => new Date(at).toLocaleString(undefined, {
     month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
 });
 
@@ -54,13 +54,29 @@ const saveCrashVersion = (): Promise<Saved> => {
             error => ({state: 'failed', message: error instanceof Error ? error.message : String(error)}));
 };
 
-const fromLocal = (row: RestorePointInfo): Version => ({
+export const fromLocal = (row: RestorePointInfo): Version => ({
     id: row.id, source: 'local', kind: row.kind, at: row.at, name: row.kind === 'manual' ? row.label || undefined : undefined,
     summary: row.summary || row.label || '', changes: row.changes ?? []
 });
 
-const titleOf = (v: Version): string =>
+export const titleOf = (v: Version): string =>
     v.name || (v.release ? t('发布 {version}', {version: v.release.version}) : v.summary) || t('小改动');
+
+/** 云端版本、发布记录（宿主有才有），和本机的合在一起按时间排 */
+export const withHostVersions = async (local: Version[]): Promise<Version[]> => {
+    await refreshCloud().catch(() => undefined);
+    const {cloud, releases} = cloudState();
+    return [
+        ...local,
+        ...cloud.map((c): Version => ({id: c.id, source: 'cloud', kind: c.auto ? 'auto' : 'manual', at: c.at,
+            name: c.desc || undefined, summary: c.desc, changes: []})),
+        ...releases.map((r): Version => ({id: r.id, source: 'release', kind: 'release', at: r.at, summary: '',
+            release: {version: r.version, notes: r.notes}, changes: []}))
+    ].sort((a, b) => b.at - a.at);
+};
+
+export const sourceLabel = (v: Version): string =>
+    (v.source === 'cloud' ? t('云端') : v.source === 'release' ? t('发布') : t('本机'));
 
 const CrashScreen: React.FC<{error: Error; saving: Promise<Saved>; onRetry: () => void}> = ({error, saving, onRetry}) => {
     const [saved, setSaved] = useState<Saved>({state: 'saving'});
@@ -76,16 +92,7 @@ const CrashScreen: React.FC<{error: Error; saving: Promise<Saved>; onRetry: () =
         });
         const load = async (): Promise<void> => {
             await saving;
-            const local = (await listRestorePoints().catch(() => [])).map(fromLocal);
-            await refreshCloud().catch(() => undefined);
-            const {cloud, releases} = cloudState();
-            const all: Version[] = [
-                ...local,
-                ...cloud.map((c): Version => ({id: c.id, source: 'cloud', kind: c.auto ? 'auto' : 'manual', at: c.at,
-                    name: c.desc || undefined, summary: c.desc, changes: []})),
-                ...releases.map((r): Version => ({id: r.id, source: 'release', kind: 'release', at: r.at, summary: '',
-                    release: {version: r.version, notes: r.notes}, changes: []}))
-            ].sort((a, b) => b.at - a.at);
+            const all = await withHostVersions((await listRestorePoints().catch(() => [])).map(fromLocal));
             if (alive) setVersions(all);
         };
         void load();
@@ -113,7 +120,7 @@ const CrashScreen: React.FC<{error: Error; saving: Promise<Saved>; onRetry: () =
         onRetry();
     });
 
-    const source = (v: Version): string => (v.source === 'cloud' ? t('云端') : v.source === 'release' ? t('发布') : t('本机'));
+    const source = sourceLabel;
 
     return (
         <div className="grecover" role="alert">

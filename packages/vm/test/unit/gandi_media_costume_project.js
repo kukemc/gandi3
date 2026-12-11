@@ -141,19 +141,27 @@ test('大写后缀、没有 md5ext 的记录也放行并原样还原；场景里
     t.same(costumes.find(c => c.name === 'B'), bare);
 });
 
-test('校验没过也还原，错误和原版一样；md5 不合法的视频造型照样被拦', async t => {
+test('md5 写坏的视频造型：能从另一处认回来就修，都坏了就丢这一张；视频后缀原样还原', async t => {
+    // assetId 坏、md5ext 好：从 md5ext 认回 assetId（原版整份拒收，见 repair-project.js）
     const {json} = await mediaProject();
     spriteOf(json).costumes.find(c => c.name === '片段').assetId = 'not-an-md5';
     const text = JSON.stringify(json);
-    const mine = await validateProjectInput(text, false).then(() => null, error => error);
     const stock = await new Promise(resolve => stockValidate(text, false, error => resolve(error)));
-    t.ok(mine && mine.validationError, '拒收');
-    t.equal(mine.validationError, stock.validationError);
+    t.ok(stock && stock.validationError, '原版拒收');
+    const [fixed, , repairs] = await validateProjectInput(text, false);
+    const clip = spriteOf(fixed).costumes.find(c => c.name === '片段');
+    t.equal(clip.assetId, clip.md5ext.split('.')[0]);
+    t.equal(clip.dataFormat, 'mp4', '修复之后视频后缀照样还原');
+    t.ok(repairs.length > 0);
 
+    // 两处都坏：这一张丢掉，其余的造型、整份作品照样能打开
     const bad = (await mediaProject()).json;
-    spriteOf(bad).costumes.find(c => c.name === '片段').md5ext = 'zz.mp4';
-    const error = await validateProjectInput(JSON.stringify(bad), false).then(() => null, e => e);
-    t.ok(error && error.validationError, 'md5ext 的 md5 段不合法仍然拒收');
+    const broken = spriteOf(bad).costumes.find(c => c.name === '片段');
+    broken.assetId = 'zz';
+    broken.md5ext = 'zz.mp4';
+    const [kept] = await validateProjectInput(JSON.stringify(bad), false);
+    t.notOk(spriteOf(kept).costumes.some(c => c.name === '片段'));
+    t.ok(spriteOf(kept).costumes.length > 0);
 
     const notJson = await validateProjectInput('{oops', false).then(() => null, e => e);
     const stockNotJson = await new Promise(resolve => stockValidate('{oops', false, e => resolve(e)));

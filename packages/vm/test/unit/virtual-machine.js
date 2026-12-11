@@ -1033,6 +1033,7 @@ test('vm.greenFlag() emits a PROJECT_START event', t => {
     t.end();
 });
 
+// 舞台属性的 NaN / Infinity 存成 0；变量的值存成文字 'NaN' / 'Infinity'，读回来和原来一样（见 sb3.js 的 isVariableValueSafeForJSON）
 test('toJSON encodes Infinity/NaN as 0, not null', t => {
     const vm = new VirtualMachine();
     const runtime = vm.runtime;
@@ -1053,7 +1054,7 @@ test('toJSON encodes Infinity/NaN as 0, not null', t => {
     const json = JSON.parse(vm.toJSON());
     t.equal(json.targets[0].volume, 0);
     t.equal(json.targets[0].tempo, 0);
-    t.equal(json.targets[0].variables.id1[1], 0);
+    t.equal(json.targets[0].variables.id1[1], 'NaN');
     t.equal(json.targets[0].variables.id2[1], 0);
     t.equal(json.targets[0].variables.id3[1], 0);
 

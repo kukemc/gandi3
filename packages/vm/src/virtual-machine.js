@@ -812,6 +812,16 @@ class VirtualMachine extends EventEmitter {
      * @param {?function} jsonFormatter A function to format the project json.
      * @return {!Promise} Promise that resolves after targets are installed.
      */
+    /**
+     * 取走上一次打开作品时自动修复的记录（取一次就清空）。编辑器打开作品后据此提示「自动修复了 N 处」。
+     * @returns {Array.<{path: string, fix: string}>} 修了哪些地方
+     */
+    takeProjectRepairs () {
+        const repairs = Array.isArray(this._projectRepairs) ? this._projectRepairs : [];
+        this._projectRepairs = [];
+        return repairs;
+    }
+
     validateProject (input) {
         if (typeof input === 'object' && !(input instanceof ArrayBuffer) && !ArrayBuffer.isView(input)) input = JSON.stringify(input);
         return validateProjectInput(input, false);
@@ -888,6 +898,8 @@ class VirtualMachine extends EventEmitter {
                     // 清理之前的python代码
                     this.emit(VirtualMachine.FIND_PYTHON_CODE, '');
                     let [json, zip] = validatedInput;
+                    // 校验前自动修好的地方（见 serialization/repair-project.js），编辑器装完来取，告诉用户
+                    this._projectRepairs = Array.isArray(validatedInput[2]) ? validatedInput[2].slice() : [];
                     if (
                         zip &&
                         zip.files &&
@@ -1700,8 +1712,15 @@ class VirtualMachine extends EventEmitter {
                     let targets = null;
                     let sceneVariables = null;
                     try {
-                        // 顶层校验不看 scenes 里的内容，手改坏的场景要在这里拦住
-                        await validateSceneTargets(sceneJson.targets);
+                        // 顶层校验不看 scenes 里的内容，手改坏的场景要在这里拦住；修得好的就用修好的那份
+                        // （校验的是副本，不换回来的话修复白做，场景照样被跳过、下次保存就没了）
+                        const [checked, , sceneRepairs] = await validateSceneTargets(sceneJson.targets);
+                        if (sceneRepairs && sceneRepairs.length) {
+                            sceneJson.targets = checked.targets;
+                            if (Array.isArray(this._projectRepairs)) {
+                                sceneRepairs.forEach(r => this._projectRepairs.push({path: `「${label}」${r.path}`, fix: r.fix}));
+                            }
+                        }
                         ({targets, sceneVariables} = await sb3Serializer.deserializeSceneTargets(
                             sceneJson.targets, runtime, zip, extensions,
                             {sharedStageVariables, sceneVarIds}));
