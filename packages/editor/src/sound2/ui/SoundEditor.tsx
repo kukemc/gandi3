@@ -94,6 +94,7 @@ import {addSoundFromLibrary, SOUNDS, type LibraryItem} from '@/libraries';
 import RecordModal from '@/sound/RecordModal';
 
 import SoundList, {type SoundListItem} from './SoundList';
+import Gandi3MusicEditorPlus from './Gandi3MusicEditorPlus';
 import {listPlaceOf, setListPlace} from './listPlace';
 import {setSoundClipboard, soundClipboard} from '../clipboard';
 import TransportBar, {type EditorShape} from './Transport';
@@ -255,6 +256,8 @@ type ShapeTab = {value: EditorShape; icon: IconName; label: string};
 const INSTRUMENT_SHAPE: ShapeTab = {value: 'instrument', icon: 'knob', label: tm('音色')};
 
 /** 每种声音能用哪几种形态。切换器只画得出来的这几个。 */
+const isScoreShape = (shape: EditorShape): boolean => shape === 'score';
+
 const SHAPES_FOR: Record<SoundKind, ShapeTab[]> = {
     sample: [
         {value: 'wave', icon: 'wave', label: tm('波形')},
@@ -3340,6 +3343,11 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
             <AudioFilePreview file={file} fileId={fileSource.id} revision={fileSource.revision}
                 onRole={() => clearMediaSource('audio')} onEdit={() => { void setAudioMode('edit'); }} />
         </div>;
+    }
+
+    // 编曲页整体由Gandi3 音乐编辑器 Plus接管；波形/频谱/音色页仍然走原本的 SoundEditor。
+    if (isScoreShape(shape)) {
+        return <Gandi3MusicEditorPlus targetId={targetId} />;
     }
 
     return (
