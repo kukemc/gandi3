@@ -1,6 +1,7 @@
 import {createRoot} from 'react-dom/client';
 import type {HostExport} from '@/client/mode';
 import {engine} from '@/vm/engine';
+import {readProjectSettings} from '@/vm/projectSettings';
 import {showUnappliedSaveNotice} from '@/codemode/saveNotice';
 import ExportDialog from './ExportDialog';
 import {allowTakeOut} from '@/client/sourcePolicy';
@@ -46,11 +47,23 @@ export const openExportDialog = (host: HostExport, project: {
             return result;
         }
     };
+    const projectSettings = readProjectSettings();
+    const warpTimer = Boolean((engine.vm as {runtime?: {compilerOptions?: {warpTimer?: boolean}}}).runtime?.compilerOptions?.warpTimer);
     root.render(
         <ExportDialog
             host={wrapped}
             title={project.title}
             stage={{width: engine.stageWidth, height: engine.stageHeight}}
+            projectSettings={{
+                framerate: projectSettings.framerate,
+                turbo: projectSettings.turbo,
+                interpolation: projectSettings.interpolation,
+                highQualityPen: projectSettings.hq,
+                maxClones: projectSettings.maxClones,
+                fencing: projectSettings.fencing,
+                compiled: projectSettings.compiled,
+                warpTimer
+            }}
             introPreviews={host.introPreviews}
             snapshot={async () => {
                 const blob = await project.snapshot();

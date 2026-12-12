@@ -108,9 +108,32 @@ export interface HostExportFormat {
     pages?: string[];
 }
 
+export interface HostBuildPlanStep {
+    step: string;
+    label: string;
+    weight?: number;
+}
+
+export interface HostBuildEvent {
+    /** 整个构建的步骤清单（通常在开始时发一次）。 */
+    plan?: HostBuildPlanStep[];
+    /** 当前正在推进的步骤 id。 */
+    step?: string;
+    /** 步骤显示名（可选，覆盖 plan 里的 label）。 */
+    label?: string;
+    completed?: number;
+    total?: number;
+    done?: boolean;
+    /** 终端日志一行。 */
+    log?: string;
+    level?: 'info' | 'warn' | 'error';
+}
+
 export interface HostExport {
     formats: HostExportFormat[];
     unsupported: string[];
+    /** 宿主希望直接隐藏的设置点路径（例如独立客户端隐藏 'includeCCWAPI'）。 */
+    hidden?: string[];
     /** 两种开场动画的预览图（宿主随打包器带的真实截图）；不给就画一个色块。 */
     introPreviews?: {classic?: string; unity?: string};
     settings?: {
@@ -123,6 +146,7 @@ export interface HostExport {
         cover: string | null;
         settings: unknown;
         onProgress: (stage: string, progress?: number) => void;
+        onEvent?: (event: HostBuildEvent) => void;
         signal: AbortSignal;
     }) => Promise<{canceled: boolean}>;
 }

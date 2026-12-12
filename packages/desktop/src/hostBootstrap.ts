@@ -30,6 +30,7 @@ import {installWindowChrome, isWindowMaximized, onWindowMaximizedChanged, setWin
 import {onLocaleChanged, t} from '@/i18n';
 import {adoptSession, collabBase, currentProfile, signOut as collabSignOut} from '@/collab/client/api';
 import {abortPendingInstall, createDesktopUpdate} from './updateBridge';
+import {createDesktopPackager} from './packagerBridge';
 
 /*
  * 站点服务地址（官方扩展服务、社区扩展集市、素材站）不在桌面端源码里硬编码：
@@ -698,6 +699,7 @@ export const installHost = async (): Promise<void> => {
         ...(tearOffWindow ? {tearOffWindow} : {}),
 
         desktopUpdate: createDesktopUpdate(),
+        exportProject: createDesktopPackager(() => currentFilePath || initialTitle || 'untitled'),
 
         desktopCollabAuth: {
             async openSignIn() {

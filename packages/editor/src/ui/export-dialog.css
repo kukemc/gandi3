@@ -274,3 +274,212 @@
     font-family: inherit;
     line-height: 1.5;
 }
+
+/*
+ * 打包时整个对话框换成这一页：顶上总进度，中间每一步一条，底下终端。
+ * 终端占满剩下的高度，日志多的时候只有它滚，进度条始终看得见。
+ */
+.build-page {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 0;
+    padding: 18px 22px;
+    overflow: hidden;
+}
+
+.build-head {
+    display: grid;
+    flex: 0 0 auto;
+    grid-template-columns: 1fr auto;
+    gap: 6px 12px;
+    align-items: center;
+}
+
+.build-title {
+    grid-column: 1 / -1;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--g-text);
+}
+
+.build-subtitle {
+    margin-left: 10px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--g-text-dim);
+}
+
+.build-meta {
+    display: flex;
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--g-text-dim);
+}
+
+.build-time {
+    font-family: var(--g-font-mono, monospace);
+}
+
+.build-bar {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--g-text) 10%, transparent);
+    border-radius: 999px;
+}
+
+.build-bar > span {
+    display: block;
+    height: 100%;
+    background: var(--g-accent);
+    border-radius: inherit;
+    transition: width calc(180ms * var(--g-motion)) linear;
+}
+
+.build-bar.is-overall {
+    height: 10px;
+}
+
+.build-bar.is-done > span {
+    background: #3fb950;
+}
+
+.build-bar.is-failed > span {
+    background: var(--g-danger);
+}
+
+.build-overall-pct {
+    min-width: 40px;
+    font-family: var(--g-font-mono, monospace);
+    font-size: 12px;
+    color: var(--g-text);
+    text-align: right;
+}
+
+.build-steps {
+    display: flex;
+    flex: 0 0 112px;
+    flex-direction: column;
+    gap: 8px;
+    height: 112px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    list-style: none;
+}
+
+.build-step {
+    display: grid;
+    flex: 0 0 22px;
+    grid-template-columns: 18px 150px 1fr 48px;
+    gap: 10px;
+    align-items: center;
+    height: 22px;
+    font-size: 12px;
+    color: var(--g-text-dim);
+}
+
+.build-step.is-active,
+.build-step.is-done,
+.build-step.is-failed {
+    color: var(--g-text);
+}
+
+.build-step-mark {
+    font-size: 12px;
+    text-align: center;
+}
+
+.build-step.is-skipped {
+    opacity: 0.55;
+}
+
+.build-step.is-done .build-step-mark {
+    color: #3fb950;
+}
+
+.build-step.is-failed .build-step-mark,
+.build-step.is-failed .build-step-pct {
+    color: var(--g-danger);
+}
+
+.build-step.is-active .build-step-mark::before {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    content: '';
+    border: 2px solid var(--g-accent);
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: build-spin calc(800ms * var(--g-motion)) linear infinite;
+}
+
+@keyframes build-spin {
+    to { transform: rotate(360deg); }
+}
+
+.build-step-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.build-bar.is-step {
+    height: 6px;
+}
+
+.build-step.is-done .build-bar.is-step > span {
+    background: #3fb950;
+}
+
+.build-step.is-failed .build-bar.is-step > span {
+    background: var(--g-danger);
+}
+
+.build-step-pct {
+    font-family: var(--g-font-mono, monospace);
+    text-align: right;
+}
+
+/* 终端：固定高度，日志再多也不撑大对话框、不遮挡上面的进度条。 */
+.build-terminal {
+    flex: 0 0 240px;
+    height: 240px;
+    padding: 10px 12px;
+    overflow: auto;
+    font-family: var(--g-font-mono, 'Cascadia Mono', Consolas, monospace);
+    font-size: 12px;
+    line-height: 1.55;
+    color: #d1d5db;
+    background: #0d1117;
+    border: 1px solid color-mix(in srgb, var(--g-text) 12%, transparent);
+    border-radius: calc(8px * var(--g-radius));
+    user-select: text;
+}
+
+.build-line {
+    display: flex;
+    gap: 10px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.build-line-time {
+    flex: 0 0 auto;
+    color: #6e7681;
+}
+
+.build-line.is-warn .build-line-text {
+    color: #e3b341;
+}
+
+.build-line.is-error .build-line-text {
+    color: #ff7b72;
+}
+
+.build-line.is-dim {
+    color: #6e7681;
+}

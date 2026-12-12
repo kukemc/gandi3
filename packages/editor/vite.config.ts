@@ -1,4 +1,4 @@
-import {defineConfig, type BuildOptions, type ProxyOptions} from 'vite';
+import {defineConfig, type BuildOptions, type PluginOption, type ProxyOptions} from 'vite';
 import react from '@vitejs/plugin-react';
 import {webpackLoaderCompat, webpackLoaderCompatEsbuild} from './vite-plugin-webpack-loaders';
 import {engineStaleWarning} from './vite-plugin-engine-stale';
@@ -161,6 +161,8 @@ export interface EditorViteOptions {
     earlyScripts?: string[];
     /** 开发服务器的反向代理（例如桌面端 dev 把 /api/collab 转到线上协作服务）。 */
     proxy?: Record<string, ProxyOptions>;
+    /** 额外 Vite 插件（例如桌面端挂载打包器运行时静态目录）。 */
+    extraPlugins?: PluginOption[];
 }
 
 const injectEarlyScripts = (scripts: string[]) => ({
@@ -241,6 +243,7 @@ export const createEditorViteConfig = (options: EditorViteOptions = {}) => defin
             ...(options.earlyScripts?.length ? [injectEarlyScripts(options.earlyScripts)] : []),
             webpackLoaderCompat(), react(), copyBlocks(resolvedOutDir),
             ...(mode === 'embed' ? [copyPublic(EMBED_OUT, EMBED_PUBLIC)] : []),
+            ...(options.extraPlugins ?? []),
             engineStaleWarning([VM, RENDER])
         ],
         ...(mode === 'embed' ? {base: './', publicDir: false as const} : {}),
