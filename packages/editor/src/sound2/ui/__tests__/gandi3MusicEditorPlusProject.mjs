@@ -17,4 +17,23 @@ assert.equal(mod.isProjectFile({kind: 'Json', name: 'GME+·A'}), true);
 assert.equal(mod.isProjectFile({kind: 'Json', name: '其它·A'}), false);
 assert.equal(mod.isProjectFile({kind: 'File', name: 'GME+·A'}), false);
 assert.equal(mod.projectTitleOf({kind: 'Json', name: 'GME+·甲'}), '甲');
-console.log('Gandi3 音乐编辑器 Plus工程文件测试通过');
+
+const files = [
+    {id: 'a', kind: 'Json', name: 'GME+·同名'},
+    {id: 'b', kind: 'Json', name: 'GME+·同名'}
+];
+assert.equal(mod.reuseProjectFile(files, 'a')?.id, 'a');
+assert.equal(mod.reuseProjectFile(files, 'b')?.id, 'b');
+// 同名但 id 不同时绝不能复用/覆盖。
+assert.equal(mod.reuseProjectFile([{id: 'b', kind: 'Json', name: 'GME+·同名'}], 'a'), null);
+assert.equal(mod.reuseProjectFile(files, null), null);
+assert.equal(mod.uniqueProjectName('同名', files), 'GME+·同名 2');
+assert.equal(mod.uniqueProjectName('新曲', files), 'GME+·新曲');
+
+assert.deepEqual(mod.exportRangeFor(false, {on: true, start: 4, end: 8}, 32), {from: 0, to: 32});
+assert.deepEqual(mod.exportRangeFor(true, {on: true, start: 4, end: 8}, 32), {from: 4, to: 8});
+assert.deepEqual(mod.exportRangeFor(true, {on: false, start: 4, end: 8}, 32), {from: 0, to: 32});
+assert.deepEqual(mod.exportRangeFor(true, {on: true, start: 8, end: 4}, 32), {from: 0, to: 32});
+assert.deepEqual(mod.exportRangeFor(true, {on: true, start: 4, end: 99}, 32), {from: 4, to: 32});
+
+console.log('Gandi3 音乐编辑器 Plus 工程/导出测试通过');

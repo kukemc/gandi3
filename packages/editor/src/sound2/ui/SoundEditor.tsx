@@ -256,8 +256,6 @@ type ShapeTab = {value: EditorShape; icon: IconName; label: string};
 const INSTRUMENT_SHAPE: ShapeTab = {value: 'instrument', icon: 'knob', label: tm('音色')};
 
 /** 每种声音能用哪几种形态。切换器只画得出来的这几个。 */
-const isScoreShape = (shape: EditorShape): boolean => shape === 'score';
-
 const SHAPES_FOR: Record<SoundKind, ShapeTab[]> = {
     sample: [
         {value: 'wave', icon: 'wave', label: tm('波形')},
@@ -266,7 +264,9 @@ const SHAPES_FOR: Record<SoundKind, ShapeTab[]> = {
     score: [
         {value: 'score', icon: 'notes', label: tm('编曲')},
         {value: 'wave', icon: 'wave', label: tm('波形')},
-        {value: 'spectrum', icon: 'spectrum', label: tm('频谱')}
+        {value: 'spectrum', icon: 'spectrum', label: tm('频谱')},
+        // 官方入口之后才是 Plus：不抢原编辑器的位置。
+        {value: 'plus', icon: 'notes', label: tm('Plus')}
     ],
     instrument: [INSTRUMENT_SHAPE]
 };
@@ -2156,6 +2156,12 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
     const onNewScoreRef = useRef(onNewScore);
     onNewScoreRef.current = onNewScore;
 
+    /** 新建乐曲后直接落到 Plus 标签页，不先进原编曲页。 */
+    const onNewScorePlus = useCallback(() => {
+        onNewScore();
+        setShape('plus');
+    }, [onNewScore]);
+
     /* ---- 检查器 ------------------------------------------------------- */
 
     const instrumentOptions = useMemo(() => [
@@ -2935,6 +2941,10 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
             );
         }
 
+        if (shape === 'plus') {
+            return <Gandi3MusicEditorPlus targetId={targetId} />;
+        }
+
         if (shape === 'wave') {
             if (!shown || !docLength(shown)) {
                 return <Empty icon="wave">{i18nT('这个声音是空的')}</Empty>;
@@ -3171,6 +3181,7 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
         upload: () => filePick.current?.click(),
         record: () => setRecording(true),
         newScore: onNewScore,
+        newScorePlus: onNewScorePlus,
         importMidi: () => midiPick.current?.click()
     };
 
@@ -3343,11 +3354,6 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
             <AudioFilePreview file={file} fileId={fileSource.id} revision={fileSource.revision}
                 onRole={() => clearMediaSource('audio')} onEdit={() => { void setAudioMode('edit'); }} />
         </div>;
-    }
-
-    // 编曲页整体由Gandi3 音乐编辑器 Plus接管；波形/频谱/音色页仍然走原本的 SoundEditor。
-    if (isScoreShape(shape)) {
-        return <Gandi3MusicEditorPlus targetId={targetId} />;
     }
 
     return (

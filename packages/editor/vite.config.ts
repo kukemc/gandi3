@@ -102,7 +102,7 @@ const copyBlocks = (outDir = 'dist') => ({
  *  - public 里只带运行要的几样。音色库两百多兆不带：默认那套走 CDN，本地那几套宿主要的话自己放。
  */
 const EMBED_OUT = 'dist-embed';
-const EMBED_PUBLIC = ['engine', 'tilemap', 'examples'];
+const EMBED_PUBLIC = ['engine', 'tilemap', 'examples', 'gandi3-music-editor-plus.js'];
 const EMBED_ROLLUP: NonNullable<BuildOptions['rollupOptions']> = {
     /*
      * 编辑器本体（boot.tsx）也是一个入口，而不只是 gandi3.js 动态 import 出来的 chunk：
@@ -130,8 +130,15 @@ const copyPublic = (outDir: string, dirs: string[]) => ({
     name: 'gandi-copy-public',
     apply: 'build' as const,
     closeBundle() {
-        for (const dir of dirs) {
-            fs.cpSync(path.join(here, 'public', dir), path.join(here, outDir, dir), {recursive: true});
+        for (const item of dirs) {
+            const from = path.join(here, 'public', item);
+            const to = path.join(here, outDir, item);
+            // public 白名单里既有目录（engine/）也有单文件（插件脚本）。
+            if (fs.statSync(from).isDirectory()) {
+                fs.cpSync(from, to, {recursive: true});
+            } else {
+                fs.cpSync(from, to);
+            }
         }
     }
 });
