@@ -94,6 +94,8 @@ import {addSoundFromLibrary, SOUNDS, type LibraryItem} from '@/libraries';
 import RecordModal from '@/sound/RecordModal';
 
 import SoundList, {type SoundListItem} from './SoundList';
+import Gandi3MusicEditorPlus from './Gandi3MusicEditorPlus';
+import {resetPlusDraft} from './gandi3MusicEditorPlusDraft';
 import {listPlaceOf, setListPlace} from './listPlace';
 import {setSoundClipboard, soundClipboard} from '../clipboard';
 import TransportBar, {type EditorShape} from './Transport';
@@ -263,7 +265,9 @@ const SHAPES_FOR: Record<SoundKind, ShapeTab[]> = {
     score: [
         {value: 'score', icon: 'notes', label: tm('编曲')},
         {value: 'wave', icon: 'wave', label: tm('波形')},
-        {value: 'spectrum', icon: 'spectrum', label: tm('频谱')}
+        {value: 'spectrum', icon: 'spectrum', label: tm('频谱')},
+        // 官方入口之后才是 Plus：不抢原编辑器的位置。
+        {value: 'plus', icon: 'notes', label: tm('Plus')}
     ],
     instrument: [INSTRUMENT_SHAPE]
 };
@@ -1017,6 +1021,8 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
      */
     useEffect(() => {
         const onKey = (e: KeyboardEvent): void => {
+            // Plus 页有自己的走带/撤销；原乐曲的快捷键不能在这里生效。
+            if (shape === 'plus') return;
             if (!(e.ctrlKey || e.metaKey) || e.isComposing) {
                 return;
             }
@@ -1040,7 +1046,12 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [history]);
+    }, [history, shape]);
+
+    // 切到 Plus 时停掉原乐曲，避免两个播放器同时响。
+    useEffect(() => {
+        if (shape === 'plus') transport.current?.stop();
+    }, [shape]);
 
     /**
      * 编曲台底部被它自己的东西占掉了多高。
@@ -2153,6 +2164,14 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
     const onNewScoreRef = useRef(onNewScore);
     onNewScoreRef.current = onNewScore;
 
+    /** 新建乐曲后直接落到 Plus 标签页，不先进原编曲页。 */
+    const onNewScorePlus = useCallback(() => {
+        // 新建 Plus 必须从空白开始，不能恢复这个角色上一份未保存草稿。
+        resetPlusDraft(targetId);
+        onNewScore();
+        setShape('plus');
+    }, [onNewScore, targetId]);
+
     /* ---- 检查器 ------------------------------------------------------- */
 
     const instrumentOptions = useMemo(() => [
@@ -2932,6 +2951,10 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
             );
         }
 
+        if (shape === 'plus') {
+            return <Gandi3MusicEditorPlus targetId={targetId} />;
+        }
+
         if (shape === 'wave') {
             if (!shown || !docLength(shown)) {
                 return <Empty icon="wave">{i18nT('这个声音是空的')}</Empty>;
@@ -3168,6 +3191,7 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
         upload: () => filePick.current?.click(),
         record: () => setRecording(true),
         newScore: onNewScore,
+        newScorePlus: onNewScorePlus,
         importMidi: () => midiPick.current?.click()
     };
 
@@ -3472,7 +3496,7 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
                   * 只是上一版无条件把 score 传了进去，于是每一页的工具栏长得
                   * 一模一样 —— 那正是"不管什么页面都是这个工具栏"。
                   */}
-                <TransportBar
+                {shape === 'plus' ? null : <TransportBar
                     state={tstate}
                     transport={transport.current}
                     hasDoc={!!doc}
@@ -3492,7 +3516,7 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
                     canRedo={history?.canRedo ?? false}
                     onUndo={() => history?.undo()}
                     onRedo={() => history?.redo()}
-                />
+                />}
 
                 {/*
                   * 形态切换：**跟着这条声音是什么变**，切不过去的不画。

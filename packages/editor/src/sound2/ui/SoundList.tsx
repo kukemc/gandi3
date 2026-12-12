@@ -81,6 +81,8 @@ export interface AddActions {
     upload: () => void;
     record: () => void;
     newScore: () => void;
+    /** 新建后直接进 Plus 标签页。 */
+    newScorePlus: () => void;
     importMidi: () => void;
     /** 拿声音编辑器里最近复制的那一段新建一条（反馈 #280）。 */
     fromClipboard: () => void;
@@ -780,6 +782,7 @@ const SoundList: React.FC<SoundListProps> = ({
     const clipboardPiece = useSoundClipboard();
     const addItems: AddItem[] = [
         {icon: 'notes', label: t('新建乐曲'), run: add.newScore},
+        {icon: 'notes', label: t('新建乐曲Plus'), run: add.newScorePlus},
         {icon: 'upload', label: t('导入 MIDI'), run: add.importMidi},
         {icon: 'grid', label: t('从资源库'), run: add.fromLibrary},
         {icon: 'search', label: t('Scratch 素材库'), run: add.library},

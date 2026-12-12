@@ -42,7 +42,7 @@ import {t, tm} from '@/i18n';
  * 和 `DocKind` 不是一回事：一份 sample 文档有波形和频谱两张脸，形态是"现在
  * 看哪张脸"，文档类型是"它本质上是什么"。
  */
-export type EditorShape = 'wave' | 'spectrum' | 'score' | 'instrument';
+export type EditorShape = 'wave' | 'spectrum' | 'score' | 'plus' | 'instrument';
 
 /**
  * 形态表。

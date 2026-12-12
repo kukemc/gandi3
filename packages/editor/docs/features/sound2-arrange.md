@@ -1,3 +1,5 @@
+> 同一首乐曲还有一个独立的「Plus」标签页，见 [gandi3-music-editor-plus.md](gandi3-music-editor-plus.md)。原编曲页保持不变。
+
 # 编曲台
 
 写一首曲子的地方：一轨一件乐器，轨道上摆片段，片段里放音符。它是**乐曲**这类声音的主视图，
