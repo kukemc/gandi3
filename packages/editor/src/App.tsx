@@ -567,7 +567,7 @@ const App: React.FC = () => {
     const hostSave = useRef<Promise<void> | null>(null);
     // 宿主可以不要协作（比如嵌进社区的第一版），那样顶栏就不露协作的入口。
     const collabOffered = clientBridge()?.offerCollaboration !== false;
-    const hostCanPublish = Boolean(clientBridge()?.openPublishDialog || clientBridge()?.exportProject);
+    const hostCanPublish = Boolean(clientBridge()?.openPublishDialog);
     // 菜单、快捷键和宿主的离开询问共用这一份：正在存时再要求保存就等同一次的结果。
     const runHostSave = useCallback((auto = false): Promise<void> => {
         if (hostSave.current) return hostSave.current;
@@ -609,6 +609,17 @@ const App: React.FC = () => {
         void import('@/client/publish').then(({openHostPublishOrExport}) =>
             openHostPublishOrExport({title: titleRef.current, snapshot: () => engine.snapshotProject(),
                 cover: () => engine.captureCover()}))
+            .catch((error: Error) => toast.error(error.message));
+    };
+    const openPackager = (): void => {
+        const exportHost = clientBridge()?.exportProject;
+        if (!exportHost) return;
+        void import('@/ui/openExportDialog').then(({openExportDialog}) =>
+            openExportDialog(exportHost, {
+                title: titleRef.current,
+                snapshot: () => engine.snapshotProject(),
+                cover: () => engine.captureCover()
+            }))
             .catch((error: Error) => toast.error(error.message));
     };
     // 宿主要定时自动保存时：有改动、没在存、作品就绪才存；失败了等下一轮。
@@ -913,6 +924,10 @@ const App: React.FC = () => {
                                 group: !clientBridge()?.saveDocument,
                                 onClick: saveToComputer
                             }]),
+                            ...(!isSourceReadOnly() && clientBridge()?.exportProject ? [{
+                                label: i18nT('打包作品'),
+                                onClick: openPackager
+                            }] : []),
                             {
                                 label: i18nT('版本历史'),
                                 group: true,

@@ -2,6 +2,7 @@ mod cli;
 mod clipboard;
 mod collab_auth;
 mod drag_ghost;
+mod packager;
 mod projects;
 mod tearoff;
 mod updater;
@@ -739,6 +740,9 @@ pub fn run() {
             updater::update_skip,
             updater::update_set_auto_check,
             updater::update_set_channel,
+            packager::packager_ensure_component,
+            packager::packager_load_settings,
+            packager::packager_save_settings,
         ])
         .build(tauri::generate_context!())
         .expect("error while running Gandi 3 desktop application")

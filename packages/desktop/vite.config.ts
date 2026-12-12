@@ -1,9 +1,63 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import type {ProxyOptions} from 'vite';
+import type {Plugin, ProxyOptions} from 'vite';
 import {createEditorViteConfig} from '../editor/vite.config';
 
 const desktopDir = path.dirname(fileURLToPath(import.meta.url));
+const packagerRuntimeDir = path.resolve(desktopDir, '.packager-runtime');
+const packagerRuntimePrefix = '/packager-runtime/';
+
+const packagerRuntimeMime = (filePath: string): string => {
+    if (filePath.endsWith('.json')) return 'application/json; charset=utf-8';
+    if (filePath.endsWith('.css')) return 'text/css; charset=utf-8';
+    if (filePath.endsWith('.js')) return 'application/javascript; charset=utf-8';
+    return 'application/octet-stream';
+};
+
+/**
+ * 为桌面端打包器提供本地构建好的 Gandi 3 运行时：
+ *  - dev 时把 /packager-runtime/* 映射到 packages/desktop/.packager-runtime/*；
+ *  - build 时把 .packager-runtime/ 拷贝到 dist/packager-runtime/，随桌面包离线分发。
+ */
+const servePackagerRuntime = (outDir: string): Plugin => ({
+    name: 'gandi-desktop-packager-runtime',
+    configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+            const rawUrl = req.url || '';
+            const pathname = rawUrl.split('?')[0];
+            if (!pathname.startsWith(packagerRuntimePrefix)) {
+                next();
+                return;
+            }
+            const rel = pathname.slice(packagerRuntimePrefix.length);
+            if (!rel || rel.includes('..') || rel.includes('\\')) {
+                res.statusCode = 400;
+                res.end('Invalid runtime path');
+                return;
+            }
+            const filePath = path.resolve(packagerRuntimeDir, rel);
+            if (!filePath.startsWith(packagerRuntimeDir + path.sep) || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+                res.statusCode = 404;
+                res.end('Packager runtime not built. Run "pnpm --filter @gandi3/desktop build:packager-runtime".');
+                return;
+            }
+            res.statusCode = 200;
+            res.setHeader('Content-Type', packagerRuntimeMime(filePath));
+            res.setHeader('Cache-Control', 'no-cache');
+            fs.createReadStream(filePath).pipe(res);
+        });
+    },
+    closeBundle() {
+        if (!fs.existsSync(path.join(packagerRuntimeDir, 'manifest.json'))) {
+            console.warn('[packager-runtime] Missing .packager-runtime/manifest.json; skipping copy.');
+            return;
+        }
+        const target = path.join(outDir, 'packager-runtime');
+        fs.rmSync(target, {recursive: true, force: true});
+        fs.cpSync(packagerRuntimeDir, target, {recursive: true});
+    }
+});
 const DEV_HOST = '127.0.0.1';
 const DEV_PORT = 5174;
 const COLLAB_PREFIX = '/api/collab';
@@ -71,5 +125,6 @@ export default createEditorViteConfig({
     },
     cacheDir: path.resolve(desktopDir, 'node_modules', '.vite'),
     outDir: path.resolve(desktopDir, 'dist'),
+    extraPlugins: [servePackagerRuntime(path.resolve(desktopDir, 'dist'))],
     ...(devCollabTarget ? {proxy: collabProxy(devCollabTarget)} : {})
 });

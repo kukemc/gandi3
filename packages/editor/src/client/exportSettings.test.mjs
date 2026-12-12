@@ -120,10 +120,9 @@ test('per-work storable round trip keeps blobs', async () => {
     assert.equal(back.app.icon.size, 2);
 });
 
-test('only precompile is always greyed out by the editor; the host declares everything else it cannot do', () => {
-    assert.equal(S.isGandi2Only('compiler.precompile'), true);
-    // 这些在 Gandi 3 独立播放器里都能做，编辑器不能替宿主置灰
-    for (const key of ['includeCCWAPI', 'compiler.enabled', 'compiler.warpTimer', 'packagedRuntime', 'preserveOriginalVM',
+test('the editor greys out nothing by itself; the host declares everything it cannot do', () => {
+    // 预编译发布从 @gandi-packager 1.0.1 起由宿主声明，编辑器不再写死
+    for (const key of ['compiler.precompile', 'includeCCWAPI', 'compiler.enabled', 'compiler.warpTimer', 'packagedRuntime', 'preserveOriginalVM',
         'playerStageCompatibility', 'maxTextureDimension', 'framerate', 'turbo', 'bakeAudio', 'loadingScreen.intro']) {
         assert.equal(S.isGandi2Only(key), false, key);
     }

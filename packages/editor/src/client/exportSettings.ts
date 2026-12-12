@@ -64,10 +64,10 @@ export interface ExportSettings {
 /**
  * 编辑器自己不认哪个选项做不到：Gandi 3 的宿主（独立播放器）决定。宿主在 HostExport.unsupported 里声明做不到的
  * 点路径（对应 ExportSettings），界面把它们置灰并提示「仅支持 Gandi 2」，其余选项都可以调。
- * 只有一个例外写死在这里：预编译发布需要把编译好的程序和原始积木分开存，Gandi 3 的作品格式还没有这一层，
- * 任何宿主都做不到，所以编辑器一律置灰。
+ * 预编译发布（compiler.precompile）以前写死在这里一律置灰；@gandi-packager 1.0.1 起运行时带了预编译工具，
+ * 改由宿主声明：做不到的宿主把它放进 unsupported 即可。
  */
-export const GANDI2_ONLY_KEYS = ['compiler.precompile'] as const;
+export const GANDI2_ONLY_KEYS = [] as const;
 
 export const isGandi2Only = (key: string): boolean => (GANDI2_ONLY_KEYS as readonly string[]).includes(key);
 
@@ -83,26 +83,44 @@ export const normalizePackageName = (title: string): string => {
     return normalized || 'gandi-project';
 };
 
-export const defaultExportSettings = (init: {title?: string; stageWidth?: number; stageHeight?: number} = {}): ExportSettings => {
+export interface DefaultExportSettingsInit {
+    title?: string;
+    stageWidth?: number;
+    stageHeight?: number;
+    framerate?: number;
+    turbo?: boolean;
+    interpolation?: boolean;
+    highQualityPen?: boolean;
+    maxClones?: number;
+    fencing?: boolean;
+    compiled?: boolean;
+    warpTimer?: boolean;
+}
+
+export const defaultExportSettings = (init: DefaultExportSettingsInit = {}): ExportSettings => {
     const stageWidth = Number(init.stageWidth) || 640;
     const stageHeight = Number(init.stageHeight) || 360;
     const title = init.title || 'Gandi Project';
+    const framerate = typeof init.framerate === 'number' && Number.isFinite(init.framerate) ? init.framerate : 30;
+    const maxClones = typeof init.maxClones === 'number' && Number.isFinite(init.maxClones)
+        ? (init.maxClones === Infinity ? ALMOST_INFINITY : init.maxClones)
+        : 300;
     return {
         target: 'zip',
-        framerate: 30,
+        framerate,
         stageWidth,
         stageHeight,
         resizeMode: 'preserve-ratio',
-        turbo: false,
-        interpolation: false,
-        highQualityPen: false,
-        maxClones: 300,
-        fencing: true,
+        turbo: Boolean(init.turbo),
+        interpolation: Boolean(init.interpolation),
+        highQualityPen: Boolean(init.highQualityPen),
+        maxClones,
+        fencing: init.fencing ?? true,
         miscLimits: true,
         closeWhenStopped: false,
         autoplay: false,
         showPauseButton: true,
-        includeCCWAPI: true,
+        includeCCWAPI: false,
         // 默认提示和 Gandi 2 的一样，是写进设置里的数据，不随界面语言变。
         loadingScreen: {intro: 'classic', showProgress: true, tips: ['友善的发言 Welcome'], tipMode: 'cycle', placeholders: []}, // @i18n-ignore
         app: {
@@ -111,7 +129,7 @@ export const defaultExportSettings = (init: {title?: string; stageWidth?: number
         },
         android: {orientation: stageWidth >= stageHeight ? 'landscape' : 'portrait', fullscreen: true},
         webview2: {dataDirectoryMode: 'beside-exe'},
-        compiler: {enabled: true, warpTimer: false, precompile: false},
+        compiler: {enabled: init.compiled ?? true, warpTimer: Boolean(init.warpTimer), precompile: false},
         packagedRuntime: true,
         preserveOriginalVM: false,
         playerStageCompatibility: false,
