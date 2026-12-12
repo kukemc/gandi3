@@ -95,6 +95,7 @@ import RecordModal from '@/sound/RecordModal';
 
 import SoundList, {type SoundListItem} from './SoundList';
 import Gandi3MusicEditorPlus from './Gandi3MusicEditorPlus';
+import {resetPlusDraft} from './gandi3MusicEditorPlusDraft';
 import {listPlaceOf, setListPlace} from './listPlace';
 import {setSoundClipboard, soundClipboard} from '../clipboard';
 import TransportBar, {type EditorShape} from './Transport';
@@ -1020,6 +1021,8 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
      */
     useEffect(() => {
         const onKey = (e: KeyboardEvent): void => {
+            // Plus 页有自己的走带/撤销；原乐曲的快捷键不能在这里生效。
+            if (shape === 'plus') return;
             if (!(e.ctrlKey || e.metaKey) || e.isComposing) {
                 return;
             }
@@ -1043,7 +1046,12 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [history]);
+    }, [history, shape]);
+
+    // 切到 Plus 时停掉原乐曲，避免两个播放器同时响。
+    useEffect(() => {
+        if (shape === 'plus') transport.current?.stop();
+    }, [shape]);
 
     /**
      * 编曲台底部被它自己的东西占掉了多高。
@@ -2158,9 +2166,11 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
 
     /** 新建乐曲后直接落到 Plus 标签页，不先进原编曲页。 */
     const onNewScorePlus = useCallback(() => {
+        // 新建 Plus 必须从空白开始，不能恢复这个角色上一份未保存草稿。
+        resetPlusDraft(targetId);
         onNewScore();
         setShape('plus');
-    }, [onNewScore]);
+    }, [onNewScore, targetId]);
 
     /* ---- 检查器 ------------------------------------------------------- */
 
@@ -3486,7 +3496,7 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
                   * 只是上一版无条件把 score 传了进去，于是每一页的工具栏长得
                   * 一模一样 —— 那正是"不管什么页面都是这个工具栏"。
                   */}
-                <TransportBar
+                {shape === 'plus' ? null : <TransportBar
                     state={tstate}
                     transport={transport.current}
                     hasDoc={!!doc}
@@ -3506,7 +3516,7 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
                     canRedo={history?.canRedo ?? false}
                     onUndo={() => history?.undo()}
                     onRedo={() => history?.redo()}
-                />
+                />}
 
                 {/*
                   * 形态切换：**跟着这条声音是什么变**，切不过去的不画。

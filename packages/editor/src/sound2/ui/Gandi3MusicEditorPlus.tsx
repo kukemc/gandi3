@@ -14,6 +14,7 @@ import {uploadSound} from '@/vm/upload';
 import {toast} from '@/ui/toast';
 import {t as i18nT} from '@/i18n';
 import {exportRangeFor, isProjectFile, projectTitleOf, reuseProjectFile, uniqueProjectName} from './gandi3MusicEditorPlusProject';
+import {loadPlusDraft, savePlusDraft, shouldSkipPlusCache} from './gandi3MusicEditorPlusDraft';
 
 type Props = {
     targetId?: string | null;
@@ -33,6 +34,8 @@ type GmwWindow = {
 };
 
 let loading: Promise<void> | null = null;
+
+
 
 const gmwReady = (): Promise<void> => {
     if ((window as unknown as GmwWindow).__GMW__) return Promise.resolve();
@@ -71,6 +74,7 @@ const pickFile = (accept: string): Promise<File | null> => new Promise(resolve =
 export default function Gandi3MusicEditorPlus({targetId}: Props) {
     const hostRef = useRef<HTMLDivElement>(null);
     const uiRef = useRef<WorkshopInstance | null>(null);
+    const fileIdRef = useRef<string | null>(null);
     const [failed, setFailed] = useState(false);
 
     useEffect(() => {
@@ -83,25 +87,27 @@ export default function Gandi3MusicEditorPlus({targetId}: Props) {
             const Model = gmw.Model!;
             const Midi = gmw.Midi!;
             const Wav = gmw.Wav!;
-            const ui = new gmw.UI.Workshop({host: hostRef.current, project: Model.applyTemplate('blank')});
+            const cached = loadPlusDraft(targetId);
+            const initial = cached ? Model.deserialize(cached.json) : Model.applyTemplate('blank');
+            const ui = new gmw.UI.Workshop({host: hostRef.current, project: initial});
             uiRef.current = ui;
+            fileIdRef.current = cached?.fileId ?? null;
 
             const projectFiles = () => currentFiles().filter(isProjectFile);
 
             // 打开后记住文件 id：保存只写回这一份，绝不按名字模糊匹配别的角色/目录。
-            let currentFileId: string | null = null;
 
             const writeProject = () => {
                 const title = ui.state.project.title || i18nT('未命名工程');
                 const json = ui.exportProject();
-                const opened = reuseProjectFile(currentFiles(), currentFileId);
+                const opened = reuseProjectFile(currentFiles(), fileIdRef.current);
                 if (opened) {
                     writeFileBytesById(opened.id, new TextEncoder().encode(json));
                     return opened.id;
                 }
                 const name = uniqueProjectName(title, currentFiles());
-                currentFileId = createFile(name, 'Json', json, ROOT_PLACE, 'json').id;
-                return currentFileId;
+                fileIdRef.current = createFile(name, 'Json', json, ROOT_PLACE, 'json').id;
+                return fileIdRef.current;
             };
 
             const exportRange = () => exportRangeFor(
@@ -122,6 +128,8 @@ export default function Gandi3MusicEditorPlus({targetId}: Props) {
             };
 
             ui.callbacks = {
+                // 插件里「新建工程」/套用模板也会走 setProject，必须同时断开旧文件绑定。
+                projectReplaced: () => { fileIdRef.current = null; },
                 saveProject: () => {
                     try {
                         writeProject();
@@ -140,7 +148,7 @@ export default function Gandi3MusicEditorPlus({targetId}: Props) {
                         const json = readFileById(id);
                         if (!json) { toast.warn(i18nT('找不到这个工程')); return; }
                         ui.setProject(Model.deserialize(json));
-                        currentFileId = id;
+                        fileIdRef.current = id;
                         toast.success(i18nT('已打开工程'));
                     } catch (error) {
                         toast.warn(i18nT('工程文件打不开：') + ((error as Error)?.message || error));
@@ -155,7 +163,7 @@ export default function Gandi3MusicEditorPlus({targetId}: Props) {
                     if (!file) return;
                     try {
                         ui.setProject(Model.deserialize(await file.text()));
-                        currentFileId = null;
+                        fileIdRef.current = null;
                         toast.success(i18nT('已打开工程'));
                     } catch (error) {
                         toast.warn(i18nT('工程文件打不开：') + ((error as Error)?.message || error));
@@ -170,7 +178,7 @@ export default function Gandi3MusicEditorPlus({targetId}: Props) {
                     if (!file) return;
                     try {
                         ui.setProject(Midi.parse(new Uint8Array(await file.arrayBuffer())));
-                        currentFileId = null;
+                        fileIdRef.current = null;
                         toast.success(i18nT('MIDI 已导入'));
                     } catch (error) {
                         toast.warn(i18nT('MIDI 导入失败：') + ((error as Error)?.message || error));
@@ -240,6 +248,18 @@ export default function Gandi3MusicEditorPlus({targetId}: Props) {
 
         return () => {
             disposed = true;
+            if (uiRef.current) {
+                if (!shouldSkipPlusCache(targetId)) {
+                    try {
+                        savePlusDraft(targetId, {
+                            json: uiRef.current.exportProject(),
+                            fileId: fileIdRef.current
+                        });
+                    } catch {
+                        /* 卸载时存不下草稿就放弃缓存 */
+                    }
+                }
+            }
             if (uiRef.current?.destroy) {
                 try { uiRef.current.destroy(); } catch { /* 忽略 */ }
             }

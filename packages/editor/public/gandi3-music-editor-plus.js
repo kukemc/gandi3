@@ -10880,6 +10880,9 @@ const UI = (() => {
             this.projectTab = 'project';
             this.refreshAll();
             this.setPlayIcon(false);
+            if (typeof this.callbacks.projectReplaced === 'function') {
+                this.callbacks.projectReplaced();
+            }
         }
 
         exportProject() {
