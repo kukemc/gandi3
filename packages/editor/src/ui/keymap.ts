@@ -222,6 +222,15 @@ export const COMMANDS: Command[] = [
         fallback: 'alt+arrowright'
     },
     /*
+     * 舞台缩放：一步一整倍，停在整数倍上（见 stage/stageZoom 的 stepScale）。
+     *
+     * Ctrl + = / Ctrl + - 在浏览器里是页面缩放，网页拦得下来（派发器会 preventDefault），
+     * 所以直接用。ctrl+0 不行：那是装配编辑器的「实际大小」，派发器在窗口上先拿到键，
+     * 绑上去装配那边就再也收不到了。
+     */
+    {id: 'stage.zoomIn', label: tm('舞台放大'), group: tm('舞台'), fallback: 'ctrl+='},
+    {id: 'stage.zoomOut', label: tm('舞台缩小'), group: tm('舞台'), fallback: 'ctrl+-'},
+    /*
      * 积木工作区里的那几条。
      *
      * 它们不由这里的派发器执行 —— 按下时要知道选中的是哪块积木、在哪个工作区，那是

@@ -109,7 +109,7 @@ export const STAGE_HEIGHT = 360;
 const BUFFER_SETTLE_MS = 150;
 
 /** 绘制缓冲一条边最多这么多设备像素（帧缓冲和画布都是这个尺寸）。 */
-const STAGE_BUFFER_MAX_PX = 8192;
+export const STAGE_BUFFER_MAX_PX = 8192;
 
 /**
  * 玩的时候（全屏、嵌入的播放器）舞台缓冲的像素预算，见渲染器的 setPixelBudget。
@@ -839,11 +839,15 @@ class Engine {
          *
          * 上限：高分屏乘上 devicePixelRatio 之后一条边别超过 8192 像素，超过就按比例
          * 缩一点，画布和帧缓冲都是这个尺寸，再大显存和 GPU 上限都吃不消。
+         *
+         * CSS 像素**不取整**：整数倍缩放时 1 个舞台格正好是整数个屏幕像素，CSS 尺寸却常常
+         * 带小数（1.5 倍屏上 640 格 × 1 倍 = 426.67），先取整再乘设备像素比就差出小半个
+         * 像素，缓冲和画布对不齐。取整留给渲染器按屏幕像素做（见 RenderWebGL.resize）。
          */
         const ratio = window.devicePixelRatio || 1;
         const fit = Math.min(1, STAGE_BUFFER_MAX_PX / (Math.max(width, height) * ratio));
-        const bufferWidth = Math.max(1, Math.round(width * fit));
-        const bufferHeight = Math.max(1, Math.round(height * fit));
+        const bufferWidth = Math.max(1, width * fit);
+        const bufferHeight = Math.max(1, height * fit);
         window.clearTimeout(this.bufferTimer);
         this.bufferTimer = 0;
         const since = performance.now() - this.bufferAppliedAt;

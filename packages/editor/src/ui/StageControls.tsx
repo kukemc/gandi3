@@ -16,6 +16,7 @@ import {
 import './controls.css';
 import {t} from '@/i18n';
 import {MouseReadout} from '@/stage/MousePosition';
+import StageZoomControl from '@/stage/StageZoomControl';
 import {CompileIcon, FullscreenIcon, PipIcon, TurboIcon, UnfullscreenIcon} from './stageToolIcons';
 
 /**
@@ -67,7 +68,14 @@ const StageControls: React.FC<{
      * 不允许，点了只会静静地什么都不发生。
      */
     showFullscreen?: boolean;
-}> = ({turbo, onTurbo, compiled, onCompile, fullscreen, onFullscreen, mouse, showFullscreen = true}) => {
+    /**
+     * 要不要画倍率读数。
+     *
+     * 画中画窗口里不画 —— 小窗里的画面是照那扇窗自己的大小算的（见 stage/pictureInPicture 的 fit），
+     * 不听这份倍率，摆在上面只会让人以为改了没用。
+     */
+    showZoom?: boolean;
+}> = ({turbo, onTurbo, compiled, onCompile, fullscreen, onFullscreen, mouse, showFullscreen = true, showZoom = true}) => {
     const [inPip, setInPip] = useState(pipActive());
     useEffect(() => onPipChanged(setInPip), []);
     const run = useRunState();
@@ -114,7 +122,7 @@ const StageControls: React.FC<{
             {/*
               * 右边这一组：一种按钮、一套图标（见 stageToolIcons），三组之间一条细竖线。
               *
-              *   帧率 │ 加速 编译 │ 画中画 全屏
+              *   倍率 │ 帧率 │ 加速 编译 │ 画中画 全屏
               *
               * 以前这里四种样子挤在一起：帧率是带底色的胶囊，加速 / 编译装在一个凹槽里、
               * 用蒙版图片，画中画是线条图，全屏是一张 <img>。现在全都是
@@ -122,6 +130,16 @@ const StageControls: React.FC<{
               * 编辑器里到处都是蓝色，用蓝色表示「开着」认不出来（2.0 的加速 / 编译也是橙色）。
               */}
             <span className="controls-tools">
+                {/*
+                  * 倍率读数：现在画的是百分之几，点开调档位 / 像素对齐（见 stage/StageZoomControl）。
+                  * 舞台在画中画里的时候不画：那边的画面不归这份倍率管。
+                  */}
+                {showZoom && !inPip ? (
+                    <>
+                        <StageZoomControl />
+                        <i className="controls-sep" aria-hidden="true" />
+                    </>
+                ) : null}
                 {/*
                   * 帧率角标：作品跑多快是作品自己的设置，改过之后别处看不出来。
                   *

@@ -1351,10 +1351,12 @@ class RenderWebGL extends EventEmitter {
         let newWidth;
         let newHeight;
         if (budget.maxRatio === Infinity && budget.maxPixels === Infinity) {
-            // 没设预算：和原来逐字一样（画布宽高赋小数时浏览器自己取整）
+            // 没设预算：缓冲 = CSS 尺寸 × 设备像素比，四舍五入到整像素。
+            // 以前是直接把小数赋给 canvas.width、让浏览器自己取整（向下）—— 整数倍缩放时
+            // 1.5 倍屏上 640 格 × 1 倍算出来是 639.9999999999999，就少了一列屏幕像素。
             const pixelRatio = window.devicePixelRatio || 1;
-            newWidth = pixelsWide * pixelRatio;
-            newHeight = pixelsTall * pixelRatio;
+            newWidth = Math.max(1, Math.round(pixelsWide * pixelRatio));
+            newHeight = Math.max(1, Math.round(pixelsTall * pixelRatio));
         } else {
             const pixelRatio = this.effectivePixelRatio(pixelsWide, pixelsTall);
             newWidth = Math.max(1, Math.round(pixelsWide * pixelRatio));

@@ -1,6 +1,6 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {flushSync} from 'react-dom';
-import {engine, useStageSize} from '@/vm/engine';
+import {STAGE_BUFFER_MAX_PX, engine, useStageSize} from '@/vm/engine';
 import {toast} from '@/ui/toast';
 import {
     getSettings, ratioFor, setSetting, stageSizeFrom, useSettings
@@ -8,8 +8,13 @@ import {
 import {setStageFullscreen} from '@/stage/fullscreen';
 import {isActive as pipActive, onChanged as onPipChanged, exit as exitPip} from '@/stage/pictureInPicture';
 import {isLeased, onLeaseChanged} from '@/stage/stageLease';
+import {
+    deviceRatio, getStageScale, getStageZoom, isPixelAligned, onStageZoomChanged, reportStageScale,
+    resolveScale, setStageZoom, stepScale, type StageZoom as StageZoomChoice
+} from '@/stage/stageZoom';
 import {t} from '@/i18n';
 import StageControls from '@/ui/StageControls';
+import {registerCommand} from '@/ui/keymap';
 import MonitorLayer from '@/stage/MonitorLayer';
 import Question from '@/stage/Question';
 import TouchControls from '@/input/TouchControls';
@@ -65,6 +70,41 @@ const FIRST_FRAME_TIMEOUT_MS = 250;
  */
 let fitSnap: string | null = null;
 
+/** 缩成小窗时只有画面：不看倍率，照旧铺满（见 fit 里 mini 那一行）。 */
+const FIT_ONLY: StageZoomChoice = {mode: 'fit', scale: 1, pixelAlign: false};
+
+/** 滚轮攒够这么多才走一格：鼠标一格是 100，触控板捏合是一串小数字。 */
+const WHEEL_STEP = 50;
+
+/** 缩放时让指针底下那一点留在原处（见 fit 的末尾）。 */
+interface ZoomAnchor {
+    clientX: number;
+    clientY: number;
+    /** 那一点在画面上的比例位置（0 到 1）。 */
+    u: number;
+    v: number;
+}
+
+/**
+ * 滚轮 / 快捷键的一步：停在整数倍，开了像素对齐就停在整数个屏幕像素。
+ * 画中画和借出去的舞台不归这块面板管（见 fit 开头）。
+ * @param direction 1 放大，-1 缩小
+ */
+const stepZoom = (direction: 1 | -1): void => {
+    if (pipActive() || isLeased()) {
+        return;
+    }
+    const zoom = getStageZoom();
+    setStageZoom({
+        mode: 'manual',
+        scale: stepScale(
+            getStageScale(), direction, deviceRatio(),
+            {width: engine.stageWidth, height: engine.stageHeight},
+            zoom.pixelAlign, STAGE_BUFFER_MAX_PX
+        )
+    });
+};
+
 const StagePanel: React.FC = () => {
     const holder = useRef<HTMLDivElement>(null);
     const stack = useRef<HTMLDivElement>(null);
@@ -75,6 +115,18 @@ const StagePanel: React.FC = () => {
     // Monitors are drawn in stage coordinates and scaled with the stage, so the
     // layer over the canvas needs to know how big the canvas is being shown.
     const [scale, setScale] = useState(1);
+    /** 缩放怎么定（适应窗口 / 整数倍 / 手动倍率、像素对齐），存在 stage/stageZoom 里。 */
+    const [zoom, setZoom] = useState(getStageZoom);
+    useEffect(() => onStageZoomChanged(() => setZoom(getStageZoom())), []);
+    /*
+     * fit 读的是这份最新的选择，而不是把 zoom 写进量尺寸那段的依赖里：
+     * 那样每改一次倍率都要把观察器、浮窗高度那套防抖状态重新起一遍。
+     * 改了选择面板会重渲，「每次重画完都再量一次」那段自然会带着新的倍率再量。
+     */
+    const zoomNow = useRef(zoom);
+    zoomNow.current = zoom;
+    /** 滚轮 / 快捷键刚按下去时指针底下那一点，等画面重画完把它挪回原处。 */
+    const anchor = useRef<ZoomAnchor | null>(null);
     const stage = useStageSize();
     const settings = useSettings();
     const [fullscreen, setFullscreen] = useState(false);
@@ -400,15 +452,28 @@ const StagePanel: React.FC = () => {
                 engine.setStageSize(size.width, size.height);
             }
             const now = {width: engine.stageWidth, height: engine.stageHeight};
-            const next = Math.min(width / now.width, height / now.height);
-            const shownWidth = Math.max(1, Math.floor(now.width * next));
-            const shownHeight = Math.max(1, Math.floor(now.height * next));
+            /*
+             * 倍率：铺满面板是原来那套；选了整数倍 / 手动倍率，或者开了像素对齐，就照
+             * stage/stageZoom 算。缩成小窗时只有画面，不看倍率。
+             */
+            const dpr = deviceRatio();
+            const choice = mini ? FIT_ONLY : zoomNow.current;
+            const next = resolveScale(
+                choice, Math.min(width / now.width, height / now.height), dpr, now, STAGE_BUFFER_MAX_PX
+            );
+            /*
+             * 对齐时显示尺寸不能取整：1.5 倍屏上 1 个舞台像素是 1 个屏幕像素，640 格的舞台
+             * 是 426.67 个 CSS 像素 —— 正好 640 个屏幕像素，取整就差出半个像素，又被浏览器拉一次。
+             */
+            const aligned = isPixelAligned(next, dpr);
+            const shownWidth = aligned ? now.width * next : Math.max(1, Math.floor(now.width * next));
+            const shownHeight = aligned ? now.height * next : Math.max(1, Math.floor(now.height * next));
             engine.setStageDisplaySize(
                 shownWidth,
                 shownHeight,
-                // 进出全屏是一次跳变，缓冲立刻跟上；别的变化（拖分隔条、拖窗口边）
+                // 进出全屏、换一档倍率都是一次跳变，缓冲立刻跟上；拖分隔条、拖窗口边
                 // 是连续的，引擎自己节流。见 Engine.setStageDisplaySize。
-                fullscreen
+                fullscreen || aligned || choice.mode !== 'fit'
             );
             bufferSize.current = {width: shownWidth, height: shownHeight};
             /*
@@ -420,7 +485,17 @@ const StagePanel: React.FC = () => {
              * 变，走 state 等于每次拖窗口都重渲一遍舞台面板。
              */
             panel.current?.style.setProperty('--stage-shown-w', `${shownWidth}px`);
+            // 画面比面板大（手动放大、整数倍放不下）就让面板自己滚，不然只能看见正中那一块
+            el.classList.toggle('is-scrollable', shownWidth > width + 0.5 || shownHeight > height + 0.5);
             setScale(next);
+            reportStageScale(next);
+            const held = anchor.current;
+            if (held && stack.current) {
+                anchor.current = null;
+                const at = stack.current.getBoundingClientRect();
+                el.scrollLeft += (at.left + (held.u * at.width)) - held.clientX;
+                el.scrollTop += (at.top + (held.v * at.height)) - held.clientY;
+            }
             fitHeight(width);
         };
         /*
@@ -601,6 +676,77 @@ const StagePanel: React.FC = () => {
     });
 
     /*
+     * Ctrl / Cmd + 滚轮缩放舞台。不带修饰键的滚轮是作品的输入，照旧交给引擎。
+     *
+     * 挂在 holder 上、捕获阶段：画布上那个监听器会把滚轮发给作品（见 stage/stageInput），
+     * 缩放这一下不该也算进去。passive: false 是必须的 —— 不 preventDefault，浏览器就
+     * 拿去缩放整个页面了。
+     */
+    useEffect(() => {
+        const el = holder.current;
+        if (!el) {
+            return undefined;
+        }
+        let travel = 0;
+        const onWheel = (e: WheelEvent): void => {
+            if (!e.ctrlKey && !e.metaKey) {
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            travel += e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 400 : 1);
+            if (Math.abs(travel) < WHEEL_STEP) {
+                return;
+            }
+            const direction = travel > 0 ? -1 : 1;
+            travel = 0;
+            const at = stack.current?.getBoundingClientRect();
+            if (at && at.width > 0 && at.height > 0) {
+                anchor.current = {
+                    clientX: e.clientX,
+                    clientY: e.clientY,
+                    u: (e.clientX - at.left) / at.width,
+                    v: (e.clientY - at.top) / at.height
+                };
+            }
+            stepZoom(direction);
+        };
+        el.addEventListener('wheel', onWheel, {passive: false, capture: true});
+        return () => el.removeEventListener('wheel', onWheel, {capture: true});
+    }, []);
+
+    /*
+     * 快捷键缩放（见 ui/keymap 的 stage.zoomIn / stage.zoomOut）。
+     * 键盘没有指针可跟，就让面板正中那一点留在正中。
+     */
+    useEffect(() => {
+        const step = (direction: 1 | -1): void => {
+            const box = holder.current?.getBoundingClientRect();
+            const at = stack.current?.getBoundingClientRect();
+            if (box && at && at.width > 0 && at.height > 0) {
+                const clientX = box.left + (box.width / 2);
+                const clientY = box.top + (box.height / 2);
+                anchor.current = {
+                    clientX,
+                    clientY,
+                    u: (clientX - at.left) / at.width,
+                    v: (clientY - at.top) / at.height
+                };
+            }
+            stepZoom(direction);
+        };
+        const undo = [
+            registerCommand('stage.zoomIn', () => step(1)),
+            registerCommand('stage.zoomOut', () => step(-1))
+        ];
+        return () => {
+            for (const fn of undo) {
+                fn();
+            }
+        };
+    }, []);
+
+    /*
      * 旧画面盖上去、新画面到了再淡掉。
      *
      * 抓帧必须在 SCENE_WILL_SWITCH 里做：这时旧场景还在 runtime.targets 里，画布
@@ -705,6 +851,11 @@ const StagePanel: React.FC = () => {
                     fullscreen={isFullscreen}
                     onFullscreen={toggleFullscreen}
                     mouse={settings.mousePosition}
+                    /*
+                     * 独立子窗口里不画倍率读数：它弹出来的浮层是挂在主窗口的 body 上的
+                     * （见 ui/AnchorPop），开在那扇窗里会落在别处。滚轮缩放照常。
+                     */
+                    showZoom={!detachedStage}
                 />
             </div>}
             <div className={`stage-holder${inPip ? ' is-in-pip' : ''}`} ref={holder}>

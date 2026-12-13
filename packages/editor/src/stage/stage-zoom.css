@@ -1,0 +1,145 @@
+/*
+ * 舞台倍率浮层（stage/StageZoomControl.tsx）。样子跟设置里的开关、输入框一家，只是小一号。
+ *
+ * 层级：AnchorPop 默认 250，压不过全屏的舞台（400，见 panels.css）—— 全屏时控制条还在，
+ * 倍率也还得能调，所以这里抬到 450（右键菜单 500 之下、即时提示 450 同档）。
+ */
+.stage-zoom-pop {
+    z-index: 450;
+    gap: 9px;
+}
+
+/* 两排等宽的钮：上面一排两种自动模式，下面一排四个整数倍档位。 */
+.stage-zoom-chips {
+    display: flex;
+    gap: 6px;
+}
+
+.stage-zoom-chip {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 26px;
+    padding: 0 6px;
+    font: inherit;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--g-text-dim);
+    white-space: nowrap;
+    background: transparent;
+    border: 1px solid var(--g-line);
+    border-radius: calc(7px * var(--g-radius));
+    cursor: pointer;
+    transition: color calc(120ms * var(--g-motion)) ease,
+        background calc(120ms * var(--g-motion)) ease,
+        border-color calc(120ms * var(--g-motion)) ease;
+}
+
+.stage-zoom-chip:hover {
+    color: var(--g-text);
+    background: var(--g-hover);
+}
+
+.stage-zoom-chip.is-on {
+    color: var(--g-accent);
+    background: color-mix(in srgb, var(--g-accent) 14%, transparent);
+    border-color: color-mix(in srgb, var(--g-accent) 40%, transparent);
+}
+
+/* 一行：左边名字加一句说明，右边是控件。 */
+.stage-zoom-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.stage-zoom-row > span:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.stage-zoom-row small {
+    display: block;
+    margin-top: 2px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--g-text-dim);
+}
+
+.stage-zoom-input {
+    flex: 0 0 auto;
+    width: 70px;
+    height: 26px;
+    padding: 0 6px;
+    font: inherit;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--g-text);
+    text-align: right;
+    background: var(--g-input);
+    border: 1px solid var(--g-line);
+    border-radius: calc(6px * var(--g-radius));
+}
+
+.stage-zoom-input:focus-visible {
+    outline: none;
+    border-color: var(--g-accent);
+}
+
+.stage-zoom-unit {
+    flex: 0 0 auto;
+    margin-left: -4px;
+    font-size: 12px;
+    color: var(--g-text-dim);
+}
+
+/* 开关：和设置里的 .settings-toggle 同一个样子（那份样式表是懒加载的，这里自己带一份）。 */
+.stage-zoom-switch {
+    position: relative;
+    flex: 0 0 auto;
+    width: 40px;
+    height: 22px;
+    padding: 0;
+    background: var(--g-line-strong);
+    border: 0;
+    border-radius: 100px;
+    cursor: pointer;
+    transition: background calc(160ms * var(--g-motion)) ease;
+}
+
+.stage-zoom-switch span {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    background: #fff;
+    border-radius: 50%;
+    box-shadow: 0 1px 3px rgb(0 0 0 / calc(30% * var(--g-shadow)));
+    transition: transform calc(160ms * var(--g-motion)) cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.stage-zoom-switch.is-on {
+    background: var(--g-accent);
+}
+
+.stage-zoom-switch.is-on span {
+    transform: translateX(18px);
+}
+
+.stage-zoom-switch:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--g-accent) 25%, transparent);
+}
+
+/* 舞台多少格 → 画出来多少屏幕像素：一眼看得出是不是整数倍。 */
+.stage-zoom-size {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--g-text-dim);
+}
+
+.stage-zoom-hint {
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--g-text-dim);
+}

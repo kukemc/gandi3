@@ -16,6 +16,7 @@ import StageControls from '@/ui/StageControls';
  * - **全屏**。画中画窗口里 `document.fullscreenEnabled` 是 false，浏览器不允许，
  *   点了什么都不会发生。要更大就拉这扇窗，或者用它自己的最大化。
  * - **鼠标坐标**。那个读数跟的是网页那边的指针，在这扇窗里永远不动。
+ * - **倍率**。小窗里的画面是照这扇窗自己的大小算的，不听网页那边的倍率。
  */
 const PipControls: React.FC = () => {
     const [turbo, setTurbo] = useState(engine.isTurbo());
@@ -45,6 +46,7 @@ const PipControls: React.FC = () => {
             fullscreen={false}
             onFullscreen={() => undefined}
             showFullscreen={false}
+            showZoom={false}
             mouse={false}
         />
     );

@@ -48,6 +48,25 @@
     overflow: hidden;
 }
 
+/*
+ * 画面比面板大的时候（手动放大到 200%、整数倍适应放不下 100%），让面板自己滚。
+ *
+ * 居中改用 auto 外边距：justify-content: center 在内容溢出时两边各溢出一半，
+ * 左边 / 上边那一半滚不到。放得下时 auto 外边距照样居中，溢出时贴左上角、整块都滚得到。
+ * 全屏那条规则（下面）把 align-items 写死成 center，得跟着一起改。
+ */
+.stage-holder.is-scrollable,
+.stage-panel.is-fullscreen .stage-holder.is-scrollable {
+    align-items: flex-start;
+    justify-content: flex-start;
+    overflow: auto;
+    scrollbar-width: thin;
+}
+
+.stage-holder.is-scrollable > .stage-stack {
+    margin: auto;
+}
+
 .stage-canvas {
     background: var(--g-thumb);
 }
