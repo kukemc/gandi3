@@ -25,6 +25,7 @@ import {installCursors} from './cursors';
 import {setCollabActive} from './surfaces';
 import {attachComments} from './comments/store';
 import {stopFollow} from './follow';
+import {prefetchRoomAssets} from './prefetch';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -697,6 +698,15 @@ export const joinRoom = async (roomId: string): Promise<void> => {
             throw new Error('newer-format');
         }
         set({joining: 'load'});
+        /*
+         * 先把文档里的素材整批并发取回来（一次要签名地址，再直接从对象存储并发下），放进 storage 的内置缓存。
+         * 落地时一个一个装素材就都命中缓存，不再每个都向协作服务串行要一次。拿不到的照旧走老路，见 prefetch.ts。
+         */
+        const prefetch = await prefetchRoomAssets(roomId, doc, {
+            onProgress: (loaded, total) => set({loadingAssets: {loaded, total}})
+        });
+        console.info(`[collab] prefetched ${prefetch.fetched}/${prefetch.total} assets in ${prefetch.ms} ms ` +
+            `(cached ${prefetch.cached}, left to fallback ${prefetch.skipped + prefetch.failed})`);
         // 作品换成文档里那一份：先清空成一个只有舞台的作品，再由同步引擎整份落进去
         await loadFromDocument(doc);
         // 场景先落地（角色要放进已有的场景里），再同步角色

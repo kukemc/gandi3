@@ -48,6 +48,11 @@ const offline = spawnSync(process.execPath, [path.join(here, 'offline.test.mjs')
 if (offline.status) {
     process.exit(offline.status);
 }
+// 进房预取（假的对象存储，一秒）
+const prefetch = spawnSync(process.execPath, [path.join(here, 'prefetch.test.mjs')], {stdio: 'inherit', env});
+if (prefetch.status) {
+    process.exit(prefetch.status);
+}
 const r = spawnSync(process.execPath, [path.join(here, 'engine.test.mjs')], {
     stdio: 'inherit',
     env: {

@@ -566,6 +566,13 @@ export const api = {
         const {url, headers} = assetRequest(room, name);
         return (await fetch(url, {method: 'HEAD', headers, credentials: sameOriginWithCollab() ? 'include' : 'omit'})).ok;
     },
+    /**
+     * 进房预取用：一次要一批素材的对象存储直连地址（服务端按房间成员身份签发，几分钟后过期）。
+     * 老的协作服务没有这个接口（404）、或没配对象存储时给空表：调用方全部走 assetRequest 那条老路。
+     */
+    signAssets: (room: string, names: string[], signal?: AbortSignal) =>
+        request<{urls: Record<string, string>}>('POST', `/api/rooms/${room}/assets-sign`, {names}, {signal})
+            .then(r => r.urls ?? {}),
     putAsset: (room: string, name: string, data: Uint8Array) =>
         request('PUT', `/api/rooms/${room}/assets/${name}`, data, {raw: true}),
     /** 自检修正了什么（见 SyncEngine 的 onDrift），报给协作服务 */
