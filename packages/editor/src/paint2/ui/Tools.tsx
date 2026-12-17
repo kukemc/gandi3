@@ -1,4 +1,5 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {useCanvasTheme, useRulers, useSnapping, useStageFrame} from './canvasPrefs';
 import {ColourPicker} from '@/ui/ColourPicker';
 import {icons} from './icons';
@@ -132,8 +133,9 @@ const byId = (id: ToolId): Tool =>
 const Group: React.FC<{
     ids: ToolId[];
     value: ToolId;
+    compact?: boolean;
     onChange: (tool: ToolId) => void;
-}> = ({ids, value, onChange}) => {
+}> = ({ids, value, compact, onChange}) => {
     /*
      * 露在外面的是哪个。
      *
@@ -153,12 +155,50 @@ const Group: React.FC<{
      * 路了 —— 所以这一条不能也跟着关：点开的菜单一直摆着，点别处或 Esc 才收。
      */
     const [open, setOpen] = useState(false);
+    const [hovered, setHovered] = useState(false);
+    const hoverTimer = useRef<number | undefined>(undefined);
+    const {hoverExpand} = useSettings();
     const wrap = useRef<HTMLDivElement | null>(null);
     const menu = useRef<HTMLDivElement | null>(null);
     /** 小三角，Esc 之后焦点要还回去 —— 键盘的人不能被丢回页面开头。 */
     const arrow = useRef<HTMLButtonElement | null>(null);
     /** 露在外面那颗工具按钮，选完之后焦点回到它身上。 */
     const button = useRef<HTMLButtonElement | null>(null);
+    const portalDoc = compact ? wrap.current?.ownerDocument : undefined;
+    const portalOpen = Boolean(portalDoc && (open || (hoverExpand && hovered)));
+
+    const onHover = (e: React.PointerEvent): void => {
+        if (e.pointerType === 'touch') return;
+        window.clearTimeout(hoverTimer.current);
+        setHovered(true);
+    };
+    const onLeave = (): void => {
+        window.clearTimeout(hoverTimer.current);
+        // Leave time to cross the gap between the button and the portaled menu.
+        hoverTimer.current = window.setTimeout(() => setHovered(false), 180);
+    };
+    useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
+
+    useLayoutEffect(() => {
+        const host = portalDoc?.defaultView;
+        const anchor = wrap.current;
+        const popup = menu.current;
+        if (!portalOpen || !host || !anchor || !popup) return;
+        const place = (): void => {
+            const {left, top, bottom} = anchor.getBoundingClientRect();
+            const y = bottom + 6 + popup.offsetHeight <= host.innerHeight - 8
+                ? bottom + 6 : top - popup.offsetHeight - 6;
+            popup.style.left = `${Math.max(8, Math.min(left, host.innerWidth - popup.offsetWidth - 8))}px`;
+            popup.style.top = `${Math.max(8, y)}px`;
+        };
+        place();
+        host.addEventListener('resize', place);
+        host.addEventListener('scroll', place, true);
+        return () => {
+            host.removeEventListener('resize', place);
+            host.removeEventListener('scroll', place, true);
+        };
+    }, [portalDoc, portalOpen]);
 
     /*
      * 开着的时候盯住外面那一下。
@@ -170,13 +210,16 @@ const Group: React.FC<{
         if (!open) {
             return undefined;
         }
+        const doc = wrap.current?.ownerDocument;
         const onDown = (e: PointerEvent): void => {
-            if (!wrap.current?.contains(e.target as Node)) {
+            const target = e.target as Node;
+            if (!wrap.current?.contains(target) && !menu.current?.contains(target)) {
                 setOpen(false);
+                setHovered(false);
             }
         };
-        document.addEventListener('pointerdown', onDown, true);
-        return () => document.removeEventListener('pointerdown', onDown, true);
+        doc?.addEventListener('pointerdown', onDown, true);
+        return () => doc?.removeEventListener('pointerdown', onDown, true);
     }, [open]);
 
     /** 菜单里的项，键盘要在它们之间走。 */
@@ -200,6 +243,7 @@ const Group: React.FC<{
 
     const close = (toArrow: boolean): void => {
         setOpen(false);
+        setHovered(false);
         if (toArrow) {
             arrow.current?.focus();
         }
@@ -217,10 +261,11 @@ const Group: React.FC<{
          * 菜单一收，刚才那一项就从版面上没了，焦点会掉回 <body> —— 键盘的人再按
          * Tab 得从整页开头重新走一遍。落到这颗按钮上：它正是刚选中的那个工具。
          */
-        if (menu.current?.contains(document.activeElement)) {
+        if (menu.current?.contains(menu.current.ownerDocument.activeElement)) {
             button.current?.focus();
         }
         setOpen(false);
+        setHovered(false);
     };
 
     /*
@@ -235,7 +280,7 @@ const Group: React.FC<{
         if (!list.length) {
             return;
         }
-        const now = list.indexOf(document.activeElement as HTMLButtonElement);
+        const now = list.indexOf(menu.current?.ownerDocument.activeElement as HTMLButtonElement);
         let next: number;
         switch (e.key) {
         case 'ArrowDown':
@@ -263,10 +308,41 @@ const Group: React.FC<{
         list[next].focus();
     };
 
+    const toolMenu = more ? (
+        <div
+            className={`p2-tool-menu${compact ? ' is-portaled' : ''}`}
+            role="menu"
+            ref={menu}
+            onKeyDown={onMenuKey}
+            onPointerEnter={compact ? onHover : undefined}
+            onPointerLeave={compact ? onLeave : undefined}
+        >
+            {ids.map(id => {
+                const each = byId(id);
+                return (
+                    <button
+                        key={id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={value === id}
+                        className={value === id ? 'is-on' : ''}
+                        onClick={() => choose(id)}
+                    >
+                        <span className="p2-tool-menu-icon">{each.icon}</span>
+                        <span className="p2-tool-menu-name">{i18nT(each.name)}</span>
+                        <span className="p2-tool-menu-key">{toolKey(each.id)}</span>
+                    </button>
+                );
+            })}
+        </div>
+    ) : null;
+
     return (
         <div
             className={`p2-group-tool${more ? ' has-more' : ''}${open ? ' is-open' : ''}`}
             ref={wrap}
+            onPointerEnter={compact && more ? onHover : undefined}
+            onPointerLeave={compact && more ? onLeave : undefined}
             // 悬停时菜单从下面展开，提示放上面，别把菜单盖住；见 ui/instantTips
             data-tip-side={more ? 'top' : undefined}
         >
@@ -300,7 +376,7 @@ const Group: React.FC<{
                         title={i18nT('此组另有 {p} 个工具', {p: ids.length - 1})}
                         aria-label={i18nT('展开{name}所在的工具组', {name: i18nT(tool.name)})}
                         aria-haspopup="menu"
-                        aria-expanded={open}
+                        aria-expanded={open || portalOpen}
                         onClick={() => (open ? close(true) : setOpen(true))}
                         /*
                          * 回车 / 空格 / 下箭头都是展开，而且展开之后焦点直接进菜单 ——
@@ -318,36 +394,13 @@ const Group: React.FC<{
                             e.stopPropagation();
                             if (e.key === 'Escape' || open) {
                                 // 焦点还在小三角上时按 Esc：菜单的那份键盘收不到，这里收。
-                                setOpen(false);
+                                close(false);
                                 return;
                             }
                             openByKey();
                         }}
                     ><span className="p2-tool-more-mark" aria-hidden="true" /></button>
-                    <div
-                        className="p2-tool-menu"
-                        role="menu"
-                        ref={menu}
-                        onKeyDown={onMenuKey}
-                    >
-                        {ids.map(id => {
-                            const each = byId(id);
-                            return (
-                                <button
-                                    key={id}
-                                    type="button"
-                                    role="menuitemradio"
-                                    aria-checked={value === id}
-                                    className={value === id ? 'is-on' : ''}
-                                    onClick={() => choose(id)}
-                                >
-                                    <span className="p2-tool-menu-icon">{each.icon}</span>
-                                    <span className="p2-tool-menu-name">{i18nT(each.name)}</span>
-                                    <span className="p2-tool-menu-key">{toolKey(each.id)}</span>
-                                </button>
-                            );
-                        })}
-                    </div>
+                    {compact ? portalOpen && portalDoc && createPortal(toolMenu, portalDoc.body) : toolMenu}
                 </>
             ) : null}
         </div>
@@ -473,16 +526,17 @@ export const CurrentColour: React.FC<{
 
 const Tools: React.FC<{
     value: ToolId;
+    compact?: boolean;
     onChange: (tool: ToolId) => void;
     /** 当前颜色那一块，跟在油漆桶后面。 */
     colour?: React.ReactNode;
     children?: React.ReactNode;
-}> = ({value, onChange, colour, children}) => (
+}> = ({value, compact, onChange, colour, children}) => (
     <div className="p2-tools">
         {GROUPS.map((ids, i) => (
             <React.Fragment key={ids[0]}>
                 {i > 0 && !JOINED.includes(ids[0]) ? <div className="p2-sep" /> : null}
-                <Group ids={ids} value={value} onChange={onChange} />
+                <Group ids={ids} value={value} compact={compact} onChange={onChange} />
             </React.Fragment>
         ))}
         {colour}

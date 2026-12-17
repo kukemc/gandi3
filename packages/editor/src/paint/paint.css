@@ -1428,7 +1428,9 @@
 
 .paint-panel .p2-dock {
     width: var(--p2-dock-w);
-    transition: transform calc(220ms * var(--g-motion)) ease, opacity calc(160ms * var(--g-motion)) ease, width calc(200ms * var(--g-motion)) ease;
+    transition: transform calc(220ms * var(--g-motion)) ease,
+        opacity calc(160ms * var(--g-motion)) ease, width calc(200ms * var(--g-motion)) ease,
+        visibility calc(220ms * var(--g-motion));
 }
 
 /* 滑出去而不是 display:none —— 收/展开都能看清是同一块面板挪走了。 */
@@ -1436,6 +1438,10 @@
     transform: translateX(calc(100% + 20px));
     opacity: 0;
     pointer-events: none;
+}
+
+.paint-panel.is-dock-off .p2-costume-dock {
+    visibility: hidden;
 }
 
 /*
@@ -1509,11 +1515,93 @@ html[data-hover-expand="off"] .paint-dock-edge {
  * 祖先上用 :has() 往下找。鼠标在碰撞区上、或已经走进属性栏，都算展开。
  */
 html:not([data-hover-expand="off"]):not([data-hover-hold]) .paint-panel.is-dock-off:has(.paint-dock-edge:hover) .p2-dock,
-html:not([data-hover-expand="off"]):not([data-hover-hold]) .paint-panel.is-dock-off:has(.paint-dock-handle:hover) .p2-dock,
+html:not([data-hover-expand="off"]):not([data-hover-hold]) .paint-panel.is-dock-off:has(.paint-dock-handle:hover:not(.is-hover-held)) .p2-dock,
 html:not([data-hover-expand="off"]):not([data-hover-hold]) .paint-panel.is-dock-off:has(.p2-dock:hover) .p2-dock {
     transform: translateX(0);
     opacity: 1;
     pointer-events: auto;
+    visibility: visible;
+}
+
+/* 窄画板的造型条借用图层栏下方的空间，属性栏仍保留整列。 */
+.paint-panel.is-w-xs.is-inspector-pinned .p2-timeline {
+    left: var(--p2-edge);
+    max-height: max(36px, 45%);
+}
+
+.paint-panel.is-w-xs.is-inspector-pinned:has(.p2-rail) .p2-timeline {
+    left: calc(var(--p2-rail-w) + var(--p2-edge));
+}
+
+.paint-panel.is-w-xs.is-inspector-pinned .p2-tl-body {
+    overflow-y: auto;
+}
+
+.paint-panel.is-w-xs.is-inspector-pinned .p2-drawer.is-left .p2-drawer-panel {
+    bottom: var(--p2-tl-h, 44px);
+}
+
+/* 给工具条预留固定的高度，换工具或选中对象新增控件时也不会推着属性栏走。 */
+.paint-panel.is-w-xs.is-inspector-pinned {
+    --p2-pinned-lane-space: min(158px, 44%);
+}
+
+.paint-panel.is-w-xs.is-inspector-pinned .p2-lane {
+    --p2-pinned-lane-top: 14px;
+    left: var(--p2-edge);
+    right: var(--p2-edge);
+    z-index: 11;
+    max-height: calc(var(--p2-pinned-lane-space) - var(--p2-pinned-lane-top) - 6px);
+    overflow: auto;
+}
+
+.paint-panel.is-w-xs.is-inspector-pinned .p2-stage.has-rulers .p2-lane {
+    --p2-pinned-lane-top: calc(14px + var(--p2-ruler, 18px));
+}
+
+.paint-panel.is-w-xs.is-inspector-pinned .p2-toolbar {
+    max-width: 100%;
+}
+
+.paint-panel.is-w-xs.is-inspector-pinned .p2-tools {
+    flex-wrap: wrap;
+}
+
+.paint-panel.is-w-xs.is-inspector-pinned .p2-costume-dock {
+    top: var(--p2-pinned-lane-space);
+}
+
+/* 矮浮窗把工具和属性栏并排，给属性内容留出纵向滚动空间。 */
+.paint-panel.is-w-xs.is-inspector-pinned.is-short {
+    --p2-short-tools-bottom: max(54px, 40%);
+}
+
+.paint-panel.is-w-xs.is-inspector-pinned.is-short .p2-lane {
+    right: var(--p2-lane-r);
+    justify-content: flex-start;
+    max-height: calc(var(--p2-short-tools-bottom) - var(--p2-pinned-lane-top) - 4px);
+}
+
+.paint-panel.is-w-xs.is-inspector-pinned.is-short .p2-drawer.is-left .p2-drawer-panel,
+.paint-panel.is-w-xs.is-inspector-pinned.is-short .p2-drawer.is-left .p2-drawer-edge {
+    top: var(--p2-short-tools-bottom);
+}
+
+.paint-panel.is-w-xs.is-inspector-pinned.is-short .p2-drawer.is-left .p2-drawer-panel {
+    bottom: min(var(--p2-tl-h, 44px), max(4px, calc(100% - var(--p2-short-tools-bottom) - 32px)));
+}
+
+.paint-panel.is-w-xs.is-inspector-pinned.is-short .p2-drawer.is-left .p2-drawer-handle {
+    top: max(50%, calc(var(--p2-short-tools-bottom) + 20px));
+    height: 36px;
+}
+
+.paint-panel.is-w-xs.is-inspector-pinned.is-short .p2-costume-dock {
+    top: var(--p2-edge);
+}
+
+.paint-panel.is-w-xs.is-inspector-pinned .paint-dock-handle {
+    right: 2px;
 }
 
 /*

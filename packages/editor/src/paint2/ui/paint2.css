@@ -722,6 +722,24 @@
     overflow: hidden;
 }
 
+.p2-inspector-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex: none;
+    padding: 4px 8px 4px 12px;
+    border-bottom: 1px solid var(--p2-hairline);
+    color: var(--g-text);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.p2-inspector-heading .p2-inspector-pin[aria-pressed="true"] {
+    color: var(--g-on-accent);
+    background: var(--g-accent);
+}
+
 /* 滚动照旧,但把原生滚动条藏掉(Figma 那样,滚轮/拖拽滚,不占一条视觉)。 */
 .p2-dock-props {
     flex: 1 1 auto;
@@ -2760,6 +2778,18 @@
     border: 1px solid var(--p2-hairline);
     border-radius: var(--p2-r);
     box-shadow: var(--p2-shadow);
+}
+
+.p2-tool-menu.is-portaled {
+    position: fixed;
+    display: flex;
+    z-index: 220;
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+}
+
+.p2-tool-menu.is-portaled::before {
+    display: none;
 }
 
 /*

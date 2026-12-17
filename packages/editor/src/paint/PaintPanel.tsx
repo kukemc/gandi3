@@ -1,8 +1,7 @@
-import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react';
-import {LuChevronLeft, LuChevronRight} from 'react-icons/lu';
+import React, {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {LuChevronLeft, LuChevronRight, LuPin} from 'react-icons/lu';
 import {engine, targetById} from '@/vm/engine';
 import {useSettings} from '@/settings';
-import {holdHoverUntilLeave} from '@/ui/uiFlags';
 import {uiPx} from '@/ui/uiScale';
 import {isModuleName} from '@/vm/sprites';
 import {useCostumes} from '@/vm/useAssets';
@@ -13,9 +12,7 @@ import GifTimeline from './GifTimeline';
 import {easeAt} from './tweenFrames';
 import {setTweenPrefs, useTweenPrefs} from './tweenPrefs';
 import {CostumeItem} from '@/vm/useAssets';
-import {
-    hasSelection, onSidePanelsChanged, setPropsPinned, setSidePanel, sidePanels
-} from './panelPrefs';
+import {onSidePanelsChanged, setSidePanel, sidePanels} from './panelPrefs';
 import './paint.css';
 import {registerEditorPage, reportEditorPage} from '@/collab/where';
 import {t} from '@/i18n';
@@ -293,23 +290,29 @@ const PaintPanel: React.FC<{targetId: string | null; followMedia?: boolean}> = (
     const tweenPrefs = useTweenPrefs();
     const [onion, setOnion] = React.useState(false);
     const [shell, setShell] = useState<HTMLDivElement | null>(null);
-    const [size, setSize] = useState<Wide>('lg');
+    const [{width: panelWidth, height: panelHeight}, setPanelSize] = useState({width: 1180, height: 600});
+    const size = widthClass(panelWidth);
     const [sideW, setSideW] = useState(() => ({layers: readSide('layers'), dock: readSide('dock')}));
-    /*
-     * 属性栏、序列帧的展开状态，跨会话记住；默认都是收起的。见 panelPrefs。
-     *
-     * 以前属性栏是「窄了自动收、点过把手临时作数、一变宽就忘掉」。那套在桌面上
-     * 说得通，但默认展开在手机上一屏只剩巴掌大的画布，而且每次打开都要重新收一遍。
-     * 现在改成默认收起 + 记住用户的选择，两个平台一个行为。
-     */
-    const panels = useSyncExternalStore(onSidePanelsChanged, sidePanels);
+    const {propsPinned} = useSyncExternalStore(onSidePanelsChanged, sidePanels);
+    // 自动开合取决于当前画板，避免另一个停靠或浮动的画板改动这边的布局。
+    const [hasSelection, setHasSelection] = useState(false);
+    const [dockDismissed, setDockDismissed] = useState(false);
+    const [dockHoverHeld, setDockHoverHeld] = useState(false);
+    const dockHandle = useRef<HTMLButtonElement>(null);
+    const onSelectionChange = useCallback((selected: boolean) => {
+        setHasSelection(selected);
+        if (!selected) {
+            setDockDismissed(false);
+        }
+    }, []);
 
     useEffect(() => {
         if (!shell) {
             return undefined;
         }
         const observer = new ResizeObserver(entries => {
-            setSize(widthClass(entries[0].contentRect.width));
+            const {width, height} = entries[0].contentRect;
+            if (width > 0 && height > 0) setPanelSize({width: Math.round(width), height: Math.round(height)});
         });
         observer.observe(shell);
         return () => observer.disconnect();
@@ -352,7 +355,8 @@ const PaintPanel: React.FC<{targetId: string | null; followMedia?: boolean}> = (
          */
     }, [shell, imageSource?.id, Boolean(gif), targetId]);
 
-    const dockOff = !panels.props;
+    const dockOff = !propsPinned && (!hasSelection || dockDismissed);
+    const pinTitle = propsPinned ? t('取消固定属性栏') : t('固定属性栏');
     const {hoverExpand} = useSettings();
 
     /*
@@ -695,11 +699,16 @@ const PaintPanel: React.FC<{targetId: string | null; followMedia?: boolean}> = (
 
     return (
         <div
-            className={`paint-panel is-w-${size}${dockOff ? ' is-dock-off' : ''}`}
+            className={`paint-panel is-w-${size}${dockOff ? ' is-dock-off' : ''}` +
+                (propsPinned ? ' is-inspector-pinned' : '') +
+                (panelHeight < 280 ? ' is-short' : '')}
             ref={setShell}
             style={size === 'lg' ? {
                 ['--p2-layers-w' as string]: `calc(${sideW.layers}px * var(--g-ui, 1))`,
                 ['--p2-dock-w' as string]: `calc(${sideW.dock}px * var(--g-ui, 1))`
+            } : size === 'xs' && propsPinned ? {
+                ['--p2-dock-w' as string]: `${Math.min(240, Math.round(panelWidth * 0.50))}px`,
+                ['--p2-layers-w' as string]: `${Math.min(184, Math.round(panelWidth * 0.32))}px`
             } : undefined}
             data-costume-id={imageFile ? undefined : costume?.id}
             data-file-id={imageFile?.id}
@@ -742,6 +751,26 @@ const PaintPanel: React.FC<{targetId: string | null; followMedia?: boolean}> = (
                         followMedia={followMedia}
                         targetId={targetId}
                         index={shown}
+                        compactTools={size === 'xs' && propsPinned}
+                        onSelectionChange={onSelectionChange}
+                        inspectorPin={
+                            <button
+                                type="button"
+                                className="p2-icon-button p2-inspector-pin"
+                                aria-label={t('固定属性栏')}
+                                aria-pressed={propsPinned}
+                                title={pinTitle}
+                                onClick={() => {
+                                    setDockDismissed(false);
+                                    setSidePanel('propsPinned', !propsPinned);
+                                    if (propsPinned && !hasSelection) {
+                                        dockHandle.current?.focus();
+                                    }
+                                }}
+                            >
+                                <LuPin size={15} aria-hidden="true" />
+                            </button>
+                        }
                         onionUrls={imageFile ? (gifOnion && gif ? [gifGhost((fileFrame - 1 + gif.frames.length) % gif.frames.length, 'prev'),
                             gifGhost((fileFrame + 1) % gif.frames.length, 'next')].filter((g): g is OnionGhost => !!g) : null) :
                             (onion && targetId ? onionNeighbours(targetId, costumes, shown) : null)}
@@ -764,27 +793,19 @@ const PaintPanel: React.FC<{targetId: string | null; followMedia?: boolean}> = (
                   * 不会各算各的。
                   */}
                 <button
+                    ref={dockHandle}
                     type="button"
-                    className="paint-dock-handle"
+                    className={`paint-dock-handle${dockHoverHeld ? ' is-hover-held' : ''}`}
                     /* 关了「靠近自动展开」就别再许诺鼠标移过去会展开 —— 那时候只认这颗按钮。 */
                     title={dockOff
                         ? t('保持展开属性栏')
                         : (hoverExpand ? t('收起属性栏（鼠标移至右侧边缘时展开）') : t('收起属性栏'))}
+                    onPointerLeave={() => setDockHoverHeld(false)}
                     onClick={e => {
-                        // 点的是「收起」：鼠标还压在把手上，悬停展开先别把它顶开
-                        if (!dockOff) {
-                            holdHoverUntilLeave(e.currentTarget);
-                        }
-                        /*
-                         * 记下他按的是开还是关：属性栏平时跟着「选中了没有」自动
-                         * 开合，但人手动定过的事优先。见 panelPrefs 的 propsPinned。
-                         *
-                         * 「按关」只在有选中时才算数。没选中时按关只是把一个空面板
-                         * 收起来，记成 false 的话就永远等不到选空那次翻篇 —— 下次
-                         * 选中反而不会自动展开了。
-                         */
-                        setPropsPinned(dockOff ? true : (hasSelection() ? false : null));
-                        setSidePanel('props', dockOff);
+                        // 收起后等指针离开把手，再恢复把手的悬停展开。
+                        setDockHoverHeld(!dockOff && e.currentTarget.matches(':hover'));
+                        setDockDismissed(!dockOff && hasSelection);
+                        setSidePanel('propsPinned', dockOff);
                     }}
                 >
                     {dockOff ? <LuChevronLeft size={13} /> : <LuChevronRight size={13} />}

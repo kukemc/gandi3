@@ -15,13 +15,13 @@ const KEY = 'paint2.sidePanels';
 export interface SidePanels {
     /** 左边的图层 / 组件抽屉。 */
     layers: boolean;
-    /** 右边的属性栏。 */
-    props: boolean;
+    /** 右边的属性栏是否固定，自动展开只在各画板内生效。 */
+    propsPinned: boolean;
     /** 底下的序列帧。 */
     frames: boolean;
 }
 
-const DEFAULTS: SidePanels = {layers: false, props: false, frames: false};
+const DEFAULTS: SidePanels = {layers: false, propsPinned: false, frames: false};
 
 const read = (): SidePanels => {
     try {
@@ -29,9 +29,13 @@ const read = (): SidePanels => {
         if (raw === null) {
             return {...DEFAULTS};
         }
-        const got = JSON.parse(raw) as Partial<SidePanels>;
-        // 逐项兜底：存档里缺哪项就用默认值，将来加第四块也不会读出 undefined。
-        return {...DEFAULTS, ...got};
+        const got = JSON.parse(raw) as Partial<SidePanels> | null;
+        // 旧版 props 也会记下自动展开，不能把它当成用户固定过。
+        return {
+            layers: got?.layers === true,
+            propsPinned: got?.propsPinned === true,
+            frames: got?.frames === true
+        };
     } catch {
         // 隐私模式 / 存储被禁 / 坏 JSON：记不住而已，不该把画板炸掉。
         return {...DEFAULTS};
@@ -62,48 +66,12 @@ export const setSidePanel = (which: keyof SidePanels, open: boolean): void => {
     }
     snapshot = {...snapshot, [which]: open};
     try {
-        window.localStorage.setItem(KEY, JSON.stringify(snapshot));
+        // Another open editor may have changed a different panel since we loaded.
+        const latest = {...read(), [which]: open};
+        window.localStorage.setItem(KEY, JSON.stringify(latest));
+        snapshot = latest;
     } catch {
         // 写不进去就只在这次会话里生效。
     }
     listeners.forEach(fn => fn());
-};
-
-/* 属性栏：用户自己按过把手没有 ---------------------------------------------- */
-
-/*
- * 属性栏会跟着「选中了没有」自动开合（见 CostumeEditor），但人手动定过的事不该被
- * 自动逻辑推翻：
- *
- * - true  他按开了 —— 从此一直开着，取消选中也不收。
- * - false 他按关了 —— 这一轮别再自动弹开，选空之后翻篇。
- * - null  还没管过 —— 跟着选中走。
- *
- * 放在这儿而不是组件里：按把手的是 PaintPanel（把手连带管序列帧的宽度，所以在外面
- * 那一层），判断要不要自动开合的是 CostumeEditor，两个组件得看同一份状态。
- *
- * 不写 localStorage：这是「这一轮编辑里的临时意图」，不是长期偏好 —— 下次打开画板
- * 该重新按自动来。
- */
-let propsByHand: boolean | null = null;
-
-export const propsPinned = (): boolean | null => propsByHand;
-
-export const setPropsPinned = (v: boolean | null): void => {
-    propsByHand = v;
-};
-
-/*
- * 画布上现在有没有选中东西。
- *
- * 按把手的是 PaintPanel，可它看不见画布里的选中 —— 而「按关」要不要记下来正好取决
- * 于这个（没选中时按关只是收起一个空面板，记了反而会让下次选中不再自动展开）。
- * 由知情的那一方（CostumeEditor）写进来。
- */
-let anySelected = false;
-
-export const hasSelection = (): boolean => anySelected;
-
-export const setHasSelection = (v: boolean): void => {
-    anySelected = v;
 };

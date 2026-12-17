@@ -53,10 +53,7 @@ import {register} from './transfer';
 import {ASK_TEXT_TO_PATH, useEditor} from './useEditor';
 import {BrushKind, brushSpec} from './brushes';
 import {ConfirmDialog} from './bits';
-import {
-    onSidePanelsChanged, propsPinned, setHasSelection, setPropsPinned, setSidePanel,
-    sidePanels
-} from '@/paint/panelPrefs';
+import {onSidePanelsChanged, setSidePanel, sidePanels} from '@/paint/panelPrefs';
 import {toast} from '@/ui/toast';
 import ChoiceDialog from '@/ui/ChoiceDialog';
 import {presetShare} from '@/library/session';
@@ -331,6 +328,9 @@ const CostumeEditor: React.FC<{
     /** Only the unpinned panel may consume global media files and own their leave guard. */
     followMedia?: boolean;
     index: number;
+    compactTools: boolean;
+    onSelectionChange: (selected: boolean) => void;
+    inspectorPin: React.ReactNode;
     onionUrls?: OnionGhost[] | null;
     /**
      * 造型条在播放：把这一帧整个盖在画布上，别的什么都不动。
@@ -357,7 +357,7 @@ const CostumeEditor: React.FC<{
     gifOpsRef?: {current: GifFrameOps | null};
 }> = ({
     targetId, followMedia = false, index, onionUrls, previewFrame = null, fileFrame = 0, fileFrameTick = 0, gifDocument, onFileFrames,
-    saveFileRequest, onFileDirty, gifOpsRef, onGifGroups
+    saveFileRequest, onFileDirty, gifOpsRef, onGifGroups, compactTools, onSelectionChange, inspectorPin
 }) => {
     const editor = useEditor();
     const globalImageSource = useImageSource();
@@ -611,38 +611,11 @@ const CostumeEditor: React.FC<{
     const panels = useSyncExternalStore(onSidePanelsChanged, sidePanels);
     const layersOff = !panels.layers;
     const {hoverExpand, paintNudgeStep} = useSettings();
-    /*
-     * 选中了东西就把属性栏展开，取消选中收回去。
-     *
-     * 属性栏里是「选中的这个东西长什么样」，没选中时它一片空白 —— 那种时候占着
-     * 一列宽度只是挡画布。所以让它跟着选中走：要用时自己出来，不用时自己让开。
-     *
-     * 只在「有没有选中」这件事翻转时动手，不看选中的是哪几个 —— 否则每次加选、
-     * 换选都要重新判断一遍，用户中途的手动开合就白记了。
-     */
+    // PaintPanel 用同一份开合状态摆放属性栏和造型条。加选、换选不改变开合。
     const hasSelection = editor.selection.length > 0;
-    const hadSelection = useRef(hasSelection);
     useEffect(() => {
-        // 把手在外面那一层（PaintPanel），它看不见画布里的选中，写给它看。
-        setHasSelection(hasSelection);
-        if (hasSelection === hadSelection.current) {
-            return;
-        }
-        hadSelection.current = hasSelection;
-        // 他自己按开过：一直开着，选中怎么变都不关。
-        if (propsPinned() === true) {
-            return;
-        }
-        if (hasSelection) {
-            if (propsPinned() !== false) {
-                setSidePanel('props', true);
-            }
-            return;
-        }
-        // 选空了：收回去，并且把「他按关过」这一笔翻篇，下次重新按自动来。
-        setPropsPinned(null);
-        setSidePanel('props', false);
-    }, [hasSelection]);
+        onSelectionChange(hasSelection);
+    }, [hasSelection, onSelectionChange]);
     /*
      * Which costume the document currently *is*.
      *
@@ -3349,6 +3322,7 @@ const CostumeEditor: React.FC<{
                                 <Hold when={editor.dragging}>
                                     <Tools
                                         value={editor.tool}
+                                        compact={compactTools}
                                         onChange={tool => {
                                             if (tool === 'image') {
                                                 imageInput.current?.click();
@@ -3538,7 +3512,11 @@ const CostumeEditor: React.FC<{
                   * 这里只放面板本身，别再套一层 Drawer：套了就有两个把手控同一个开关，
                   * 右边会并排冒出两个箭头。
                   */}
-                <div className="p2-dock">
+                <div className="p2-dock p2-costume-dock">
+                    <div className="p2-inspector-heading">
+                        <span>{i18nT('属性栏')}</span>
+                        {inspectorPin}
+                    </div>
                     <div className="p2-dock-props">
                         <Hold when={editor.dragging}>
                             <Design editor={editor} />
