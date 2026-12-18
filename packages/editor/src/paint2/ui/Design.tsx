@@ -1008,8 +1008,17 @@ const Design: React.FC<{editor: Editor}> = ({editor}) => {
                 collapsible
                 right={
                     <EffectAdd
-                        onAdd={effect => change(editEffects(doc, selection,
-                            effects => [...effects, effect]))}
+                        items={[
+                            ...EFFECT_PRESETS.map(preset => ({
+                                label: i18nT(preset.label),
+                                onPick: () => change(editEffects(doc, selection,
+                                    effects => [...effects, preset.make()]))
+                            })),
+                            ...GLASS_PRESETS.map(preset => ({
+                                label: i18nT(preset.label),
+                                onPick: () => change(preset.apply(doc, selection))
+                            }))
+                        ]}
                     />
                 }
             >
@@ -1581,14 +1590,40 @@ const EFFECT_PRESETS: {label: string; make: () => Effect}[] = [
     {label: tm('背景模糊'), make: () => nextEffect('backgroundBlur')}
 ];
 
-const EffectAdd: React.FC<{onAdd: (effect: Effect) => void}> = ({onAdd}) => (
-    <AddMenu
-        title={i18nT('添加效果')}
-        items={EFFECT_PRESETS.map(preset => ({
-            label: i18nT(preset.label),
-            onPick: () => onAdd(preset.make())
-        }))}
-    />
+/**
+ * 玻璃预设：一次写入可继续调整的效果，加一层很淡的白色填充当底色。
+ *
+ * 只用一层背景模糊 —— 每多一层都要多一次离屏复制和模糊；描边高光也用内阴影
+ * 代替，免得再开一次图层模糊。选完照样能在效果表里逐个改参数。
+ */
+type GlassPreset = {label: string; apply: (doc: Doc, ids: NodeId[]) => Doc};
+
+const glassApply = (
+    blur: number, tint: number, rim: number, shadow?: number
+): GlassPreset['apply'] => (doc, ids) => {
+    const effects: Effect[] = [
+        {kind: 'backgroundBlur', blur},
+        {kind: 'innerShadow', offset: vec(0, 0), blur: 4, spread: 0,
+            colour: `rgba(255,255,255,${rim})`}
+    ];
+    if (shadow !== undefined) {
+        effects.push({kind: 'dropShadow', offset: vec(0, 3), blur: shadow, spread: 0,
+            colour: 'rgba(0,0,0,0.18)'});
+    }
+    return editFills(editEffects(doc, ids, list => [...list, ...effects]),
+        ids, fills => [...fills, solid('#ffffff', tint)]);
+};
+
+const GLASS_PRESETS: GlassPreset[] = [
+    {label: tm('磨砂玻璃'), apply: glassApply(10, 0.16, 0.22)},
+    {label: tm('玻璃'), apply: glassApply(8, 0.10, 0.40, 10)},
+    {label: tm('亚克力'), apply: glassApply(16, 0.24, 0.26, 6)}
+];
+
+const EffectAdd: React.FC<{
+    items: {label: string; onPick: () => void}[];
+}> = ({items}) => (
+    <AddMenu title={i18nT('添加效果')} items={items} />
 );
 
 const EffectRow: React.FC<{

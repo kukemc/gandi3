@@ -2,7 +2,11 @@ const test = require('tap').test;
 const Sound = require('../../src/blocks/scratch3_sound');
 let playedSound;
 
-const blocks = new Sound();
+// _playSound now routes the player through SoundTransport.track() and looks up
+// folder aliases via runtime.treeAliases; give the minimal mock both pieces.
+const runtime = {treeAliases: {sound: {}}, on () {}, removeListener () {}};
+const blocks = new Sound(runtime);
+const soundPlayer = {setPlaybackRate () {}, on () {}};
 const util = {
     target: {
         sprite: {
@@ -13,6 +17,7 @@ const util = {
                 {name: '6', soundId: 'fourth soundId'}
             ],
             soundBank: {
+                getSoundPlayer: () => soundPlayer,
                 playSound: (target, soundId) => (playedSound = soundId)
             }
         }
