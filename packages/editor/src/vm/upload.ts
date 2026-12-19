@@ -22,6 +22,8 @@ import {gifInfo, mimeOfMedia, videoSizeOf, VIDEO_COSTUME_MIME} from './mediaCost
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 
+const normalizeMimeType = (type: string): string => type.toLowerCase().split(';', 1)[0].trim();
+
 /**
  * 一份解析好、还没交给任何角色的素材。
  *
@@ -115,11 +117,11 @@ export const isImageFile = (file: File): boolean => Boolean(COSTUME_FORMATS[imag
 export const isImageType = (type: string): boolean => Boolean(COSTUME_FORMATS[type]);
 
 export const isGifFile = (file: File): boolean =>
-    /\.gif$/i.test(file.name) || file.type.toLowerCase().split(';')[0].trim() === 'image/gif';
+    /\.gif$/i.test(file.name) || normalizeMimeType(file.type) === 'image/gif';
 
 /** 视频的格式：mp4 / webm 能当造型；别的视频（mov、avi……）浏览器不一定放得了，照普通文件存。空串 = 不是。 */
 const videoFormatOf = (file: File): string => {
-    const type = file.type.toLowerCase().split(';')[0].trim();
+    const type = normalizeMimeType(file.type);
     const byType = Object.keys(VIDEO_COSTUME_MIME).find(format => VIDEO_COSTUME_MIME[format] === type);
     if (byType) {
         return byType;
@@ -133,7 +135,7 @@ export const isVideoCostumeFile = (file: File): boolean => videoFormatOf(file) !
 
 /** 只知道类型时：是不是能当造型的视频。 */
 export const isVideoCostumeType = (type: string): boolean =>
-    Object.values(VIDEO_COSTUME_MIME).includes(type.toLowerCase().split(';')[0].trim());
+    Object.values(VIDEO_COSTUME_MIME).includes(normalizeMimeType(type));
 
 /** 用 <img> 解码一张图，拿到像素尺寸和可画的元素。 */
 const decodeImage = (file: File): Promise<HTMLImageElement> =>
@@ -496,15 +498,16 @@ export const SOUND_ACCEPT = [
  * 'convert' 是要先解码转成 wav 的；不是音频就是空串。
  */
 const soundFormatOf = (file: File): string => {
-    if (SOUND_FORMATS[file.type]) {
-        return SOUND_FORMATS[file.type];
+    const type = normalizeMimeType(file.type);
+    if (SOUND_FORMATS[type]) {
+        return SOUND_FORMATS[type];
     }
     const ext = /\.([^.]+)$/.exec(file.name)?.[1]?.toLowerCase() ?? '';
     if (ext === 'mp3' || ext === 'wav') {
         return ext;
     }
     // webm 也可能是视频（视频造型）：类型是 video/webm 的不算
-    if (CONVERT_TYPES.has(file.type) || (CONVERT_EXTENSIONS.has(ext) && !file.type.startsWith('video/'))) {
+    if (CONVERT_TYPES.has(type) || (CONVERT_EXTENSIONS.has(ext) && !type.startsWith('video/'))) {
         return 'convert';
     }
     return '';
@@ -514,7 +517,10 @@ const soundFormatOf = (file: File): string => {
 export const isSoundFile = (file: File): boolean => soundFormatOf(file) !== '';
 
 /** 只知道类型时：是不是能当声音的音频。 */
-export const isSoundType = (type: string): boolean => Boolean(SOUND_FORMATS[type]) || CONVERT_TYPES.has(type);
+export const isSoundType = (type: string): boolean => {
+    const normalized = normalizeMimeType(type);
+    return Boolean(SOUND_FORMATS[normalized]) || CONVERT_TYPES.has(normalized);
+};
 
 /** 浏览器解码一段音频，转成 16 位 PCM 的 wav。 */
 const toWav = async (bytes: ArrayBuffer, file: File): Promise<Uint8Array> => {
