@@ -24,7 +24,7 @@ const labelOf = (row: Element): string => {
     return label || (row.textContent ?? '').trim();
 };
 
-const apply = (pane: HTMLElement, query: string): Record<string, number> => {
+export const applySettingsSearch = (pane: HTMLElement, query: string): Record<string, number> => {
     const words = tokenize(query);
     const searching = words.length > 0;
     if (searching) {
@@ -39,8 +39,9 @@ const apply = (pane: HTMLElement, query: string): Record<string, number> => {
         // 分组标题和它下面的行：按文档顺序走，遇到标题就开一组
         let group: HTMLElement | null = null;
         let groupRows: HTMLElement[] = [];
+        let groupVisible = false;
         const close = (): void => {
-            if (group) group.hidden = searching && groupRows.length === 0;
+            if (group) group.hidden = searching && !groupVisible;
             // 搜索时给每组剩余的可见 .settings-row 标出首尾，避免被 [hidden] 隔断导致圆角丢失（#583）
             for (let i = 0; i < groupRows.length; i++) {
                 const row = groupRows[i];
@@ -50,6 +51,7 @@ const apply = (pane: HTMLElement, query: string): Record<string, number> => {
                 else delete row.dataset.searchLast;
             }
             groupRows = [];
+            groupVisible = false;
         };
         for (const el of section.querySelectorAll<HTMLElement>(`.settings-group, ${ROWS}`)) {
             if (el.classList.contains('settings-group')) {
@@ -66,6 +68,7 @@ const apply = (pane: HTMLElement, query: string): Record<string, number> => {
                 delete el.dataset.searchLast;
             } else {
                 visible++;
+                groupVisible = true;
                 if (el.classList.contains('settings-row')) {
                     groupRows.push(el);
                 }
@@ -94,7 +97,7 @@ export const useSettingsSearch = (pane: HTMLElement | null, query: string): Reco
         let frame = 0;
         const run = (): void => {
             frame = 0;
-            const next = apply(pane, query);
+            const next = applySettingsSearch(pane, query);
             setCounts(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
         };
         run();
