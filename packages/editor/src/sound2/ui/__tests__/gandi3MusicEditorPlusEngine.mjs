@@ -43,16 +43,47 @@ engine.currentBpm = 60; // offline clip offsets and durations must use the proje
 engine.buffers.set('clip', {duration: 10});
 const notes = [];
 engine.voice = (track, note, when) => notes.push([track.name, note.pitch, note.dur, when]);
-await engine.render(project, {fromBeat: 2, toBeat: 4, tail: 0, sampleRate: 1000});
-assert.deepEqual(contextLengths, [1000]);
+muted.automation = other.automation = [{target: 'vol', points: [{beat: 2, value: 0}, {beat: 3, value: 1}]}];
+assert.deepEqual(Array.from(Engine.renderTracks(project), track => track.name), ['lead']);
+await engine.render(project, {fromBeat: 2, toBeat: 4, tail: 0, sampleRate: 8000});
+assert.deepEqual(contextLengths, [8000]);
 assert.deepEqual(sourceStarts, [[0, 0.75, 1]]);
 assert.deepEqual(notes, [['lead', 60, 1, 0], ['lead', 62, 1, 0.5]]);
 assert.deepEqual(automation, [['set', 0.2, 0], ['ramp', 0.4, 1]]);
 assert.equal(engine.currentBpm, 60);
-await engine.render(project, {fromBeat: 2, toBeat: 4, tail: 0, onlyTrackId: muted.id, sampleRate: 1000});
+await engine.render(project, {fromBeat: 2, toBeat: 4, tail: 0, onlyTrackId: muted.id, sampleRate: 8000});
 assert.equal(notes.length, 2, 'mute still applies to stems');
-await engine.render(project, {fromBeat: 2, toBeat: 4, tail: 0, onlyTrackId: other.id, sampleRate: 1000});
+await engine.render(project, {fromBeat: 2, toBeat: 4, tail: 0, onlyTrackId: other.id, sampleRate: 8000});
 assert.deepEqual(notes.at(-1), ['not soloed', 65, 1, 0], 'other tracks’ solo settings do not affect this stem');
+
+automation.length = 0;
+lead.automation[0].clips = [{start: 2, end: 3}];
+lead.automation[0].def = 0.6;
+await engine.render(project, {fromBeat: 1, toBeat: 4, tail: 0, sampleRate: 8000});
+assert.deepEqual(automation.map(([kind, value, time]) => [kind, Number(value.toFixed(6)), time]),
+    [['set', 0.6, 0], ['set', 0.2, 0.5], ['ramp', 0.3, 1], ['set', 0.6, 1]]);
+
+// A legacy send cycle must leave unrelated routes and valid direct outputs in place.
+const routes = Model.createProject();
+const source = Model.addTrack(routes, {name: 'source'});
+const a = Model.addTrack(routes, {name: 'A', type: 'effect'});
+const b = Model.addTrack(routes, {name: 'B', type: 'effect'});
+const c = Model.addTrack(routes, {name: 'C', type: 'effect'});
+assert.equal(Model.connectTrack(routes, source.id, c.id), true);
+assert.equal(Model.connectTrack(routes, a.id, b.id), true);
+assert.equal(Model.canRouteTo(routes, b.id, a.id), false);
+b.sends = [{targetId: a.id, amount: 0.2, on: true}];
+let plan = Model.routePlan(routes);
+assert.equal(plan.routes.get(source.id).direct, c.id);
+assert.equal(plan.routes.get(a.id).direct, b.id);
+assert.equal(plan.routes.get(b.id).sends.length, 0);
+assert.equal(plan.errors.length, 1);
+b.sends[0].on = false;
+assert.equal(Model.routeErrors(routes).length, 0);
+b.sends[0].on = true;
+a.routeTo = 'master';
+assert.equal(Model.routePlan(routes).routes.get(b.id).sends.length, 1);
+assert.equal(Model.connectTrack(routes, a.id, b.id), false);
 
 // Writer/reader round trip, plus bounded failures on truncated files and records.
 const bytes = Uint8Array.from(Midi.write(project));

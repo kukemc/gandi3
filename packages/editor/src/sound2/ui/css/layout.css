@@ -67,10 +67,9 @@
     min-height: 0;
 }
 
-/* Plus 有自己的顶栏；形态切换浮岛不能压在它的项目菜单上。 */
 .s2-plus-workshop {
     position: absolute;
-    inset: calc(var(--s2-float) + var(--s2-toolbar) + var(--s2-3)) 0 0;
+    inset: 0;
     z-index: 4;
     visibility: hidden;
     opacity: 0;
