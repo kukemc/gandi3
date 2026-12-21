@@ -1,6 +1,7 @@
 import {isSyncedKey} from '@/client/prefsSync';
 import {t} from '@/i18n';
 import {toast} from './toast';
+import {applySettingsImport} from './settingsFileModel';
 
 /**
  * 把编辑器的偏好导出成一个文件、再导回来（#790）：换电脑、把自己的设置发给别人。
@@ -77,19 +78,8 @@ export const importSettingsFile = (): void => {
             toast.error(t('浏览器不允许读取本地设置'));
             return;
         }
-        let n = 0;
-        for (const [key, value] of Object.entries(doc.items)) {
-            // 只认名单里的键：文件是别人给的，不能借它往本机写任意东西
-            if (isSyncedKey(key) && typeof value === 'string') {
-                try {
-                    store.setItem(key, value);
-                    n++;
-                } catch {
-                    // 某一项放不下（配额满了）就跳过，别的照样导入
-                }
-            }
-        }
-        toast.success(t('已导入 {n} 项设置，刷新页面后生效', {n}));
+        const {applied} = applySettingsImport(store, doc.items, isSyncedKey);
+        toast.success(t('已导入 {n} 项设置，刷新页面后生效', {n: applied}));
     };
     input.click();
 };
