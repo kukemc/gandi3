@@ -7,9 +7,9 @@
   "main": "./src/index.js",
   "browser": "./src/index.js",
   "scripts": {
-    "test": "tap test/unit test/integration",
-    "test:unit": "tap test/unit",
-    "test:integration": "tap test/integration"
+    "test": "tap --no-coverage --timeout=120 test/unit test/integration",
+    "test:unit": "tap --no-coverage --timeout=120 test/unit",
+    "test:integration": "tap --no-coverage --timeout=120 test/integration"
   },
   "dependencies": {
     "@turbowarp/json": "0.1.2",

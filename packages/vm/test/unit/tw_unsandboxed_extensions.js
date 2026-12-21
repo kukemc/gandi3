@@ -383,10 +383,6 @@ test('rewrite Extension URL', async t => {
             };
         }
     }
-    setScript('https://turbowarp.org/rewritten.js', () => {
-        global.Scratch.extensions.register(new RewrittenExtension());
-    });
-
     class OriginalExtension {
         getInfo () {
             t.fail('Should not create original extension');
@@ -396,9 +392,24 @@ test('rewrite Extension URL', async t => {
             };
         }
     }
-    setScript('https://turbowarp.org/original.js', () => {
-        global.Scratch.extensions.register(new OriginalExtension());
-    });
+
+    // loadExtensionURL now downloads + executes the (rewritten) script via fetch;
+    // no <script> node is created. Expose the two classes to the fetched source so
+    // the register call comes from whichever URL the loader actually requested.
+    const originalFetch = global.fetch;
+    const originalConstructor = global.__testExtensionConstructors;
+    global.__testExtensionConstructors = {RewrittenExtension, OriginalExtension};
+    global.fetch = async url => {
+        const requested = String(url instanceof Request ? url.url : url).split('?')[0];
+        const name = requested.includes('original.js') ? 'OriginalExtension' : 'RewrittenExtension';
+        return {
+            ok: true,
+            url: requested,
+            text: async () => (
+                `Scratch.extensions.register(new globalThis.__testExtensionConstructors.${name}());`
+            )
+        };
+    };
 
     vm.securityManager.getSandboxMode = () => 'unsandboxed';
     vm.securityManager.rewriteExtensionURL = url => {
@@ -408,11 +419,17 @@ test('rewrite Extension URL', async t => {
         return url;
     };
 
-    await vm.extensionManager.loadExtensionURL('https://turbowarp.org/original.js');
+    try {
+        await vm.extensionManager.loadExtensionURL('https://turbowarp.org/original.js');
 
-    t.ok(createdRewrittenExtension, 'used rewritten extension');
-    t.ok(vm.extensionManager.isExtensionURLLoaded('https://turbowarp.org/original.js'), 'marks original URL as loaded');
-    t.notOk(vm.extensionManager.isExtensionURLLoaded('https://turbowarp.org/rewritten.js'), 'does not mark new URL as loaded');
+        t.ok(createdRewrittenExtension, 'used rewritten extension');
+        t.ok(vm.extensionManager.isExtensionURLLoaded('https://turbowarp.org/original.js'), 'marks original URL as loaded');
+        t.notOk(vm.extensionManager.isExtensionURLLoaded('https://turbowarp.org/rewritten.js'), 'does not mark new URL as loaded');
+    } finally {
+        global.fetch = originalFetch;
+        if (originalConstructor === undefined) delete global.__testExtensionConstructors;
+        else global.__testExtensionConstructors = originalConstructor;
+    }
     t.end();
 });
 

@@ -50,9 +50,4 @@ jobs:
       - name: Desktop packager runtime
         run: pnpm --filter @gandi3/desktop test
       - name: Runtime (packages/vm)
-        # Four suites have known failures that predate the open-source release
-        # (blocks_sounds, extension-owner-registration, tw_extension_manager,
-        # tw_unsandboxed_extensions). They are tracked as issues; until they're fixed
-        # this step reports but doesn't block.
-        continue-on-error: true
         run: pnpm --filter @gandi3/vm test:unit
