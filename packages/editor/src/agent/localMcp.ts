@@ -89,6 +89,7 @@ let discovery: AbortController | null = null;
 let endpoint = DEFAULT_ENDPOINT;
 export const localDeviceAuthorizationURL = getDeviceAuthorizationURL;
 const CONNECTION_FAILED = tm('无法连接 CLI，请检查本机服务或浏览器网络权限');
+const ORIGIN_REJECTED = tm('CLI 拒绝了当前编辑器来源，请检查可信来源设置后重试');
 const PERMISSION_DENIED = tm('浏览器拒绝了 CLI 连接权限，请检查网站权限');
 const POPUP_BLOCKED = tm('请允许 CLI 授权弹窗后重试');
 const AUTH_TIMEOUT = tm('CLI 授权超时，请重新连接');
@@ -191,7 +192,8 @@ export const authorizeLocalDevice = async (): Promise<void> => {
             deviceAuthorized = false;
             auto = false; fromUser = false;
             const failure = error as {code?: string};
-            const reason = failure?.code === 'E_DEVICE_AUTH_REQUIRED' ? '' : CONNECTION_FAILED;
+            const reason = failure?.code === 'E_DEVICE_AUTH_REQUIRED' ? '' :
+                failure?.code === 'E_ORIGIN' ? ORIGIN_REJECTED : CONNECTION_FAILED;
             set({phase: failure?.code === 'E_DEVICE_AUTH_REQUIRED' ? 'authorization' : 'error', error: reason});
             if (reason) toast.error(t(reason));
         }
@@ -223,7 +225,8 @@ export const authorizeLocalDevice = async (): Promise<void> => {
         const failure = error as {code?: string};
         const reason = failure.code === 'E_ABORT' ? '' : failure.code === 'E_DEVICE_POPUP_BLOCKED' ? POPUP_BLOCKED :
             failure.code === 'E_DEVICE_AUTH_TIMEOUT' ? AUTH_TIMEOUT :
-                failure.code === 'E_DEVICE_PERMISSION' ? PERMISSION_DENIED : CONNECTION_FAILED;
+                failure.code === 'E_DEVICE_PERMISSION' ? PERMISSION_DENIED :
+                    failure.code === 'E_ORIGIN' ? ORIGIN_REJECTED : CONNECTION_FAILED;
         set({phase: 'authorization', error: reason});
         // 用户刚才看的是授权窗口，设置页里那行字不一定看得到
         if (reason) toast.error(t(reason));
@@ -291,7 +294,8 @@ async function discoverDevice(): Promise<void> {
         const required = failure.code === 'E_DEVICE_AUTH_REQUIRED';
         const online = usesWebsiteAuthorization();
         set({phase: required ? 'authorization' : online ? 'error' : 'waiting',
-            error: required ? '' : failure.code === 'E_DEVICE_PERMISSION' ? PERMISSION_DENIED : CONNECTION_FAILED});
+            error: required ? '' : failure.code === 'E_DEVICE_PERMISSION' ? PERMISSION_DENIED :
+                failure.code === 'E_ORIGIN' ? ORIGIN_REJECTED : CONNECTION_FAILED});
         // Never keep probing an unauthenticated website or repeat a browser LAN prompt.
         // Legacy same-site cookie authorization still polls while its human form is open.
         if (!online) retryTimer = window.setTimeout(() => {void discoverDevice();}, 3000);

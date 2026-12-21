@@ -32,6 +32,7 @@ import {onLocaleChanged, t} from '@/i18n';
 import {adoptSession, collabBase, currentProfile, signOut as collabSignOut} from '@/collab/client/api';
 import {abortPendingInstall, createDesktopUpdate} from './updateBridge';
 import {createDesktopPackager} from './packagerBridge';
+import {desktopCliErrorCode} from './cliErrorCode';
 
 /*
  * 站点服务地址（官方扩展服务、社区扩展集市、素材站）不在桌面端源码里硬编码：
@@ -781,7 +782,10 @@ export const installHost = async (): Promise<void> => {
                     });
                 } catch (err) {
                     const message = typeof err === 'string' ? err : (err instanceof Error ? err.message : String(err));
-                    const code = message.includes('E_DEVICE_AUTH_REQUIRED') ? 'E_DEVICE_AUTH_REQUIRED' : 'E_NO_DEVICE_HUB';
+                    // Rust 侧把本机 CLI 的真实错误码带在消息里（E_ORIGIN / E_AUTH / E_NO_DEVICE_HUB 等）。
+                    // 以前这里把除 E_DEVICE_AUTH_REQUIRED 之外的一切都压成 E_NO_DEVICE_HUB，
+                    // 来源校验失败会被误报成「请检查本机服务或浏览器网络权限」。透传真实码。
+                    const code = desktopCliErrorCode(message);
                     throw Object.assign(new Error(message), {code});
                 }
             },

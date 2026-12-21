@@ -5430,6 +5430,7 @@
   "无法读取积木清单": "Could not read the block list",
   "无法返回当前作品：{message}": "Could not go back to the current project: {message}",
   "无法连接 CLI，请检查本机服务或浏览器网络权限": "Cannot connect to CLI. Check the local service or browser network permissions.",
+  "CLI 拒绝了当前编辑器来源，请检查可信来源设置后重试": "The CLI rejected this editor's origin. Check the trusted-sites settings and try again.",
   "无法连接到协作服务。": "Unable to connect to the collaboration server.",
   "无法连接到协作服务：{message}": "Unable to connect to the collaboration server: {message}",
   "无法连接本机 MCP，请确认其正在运行": "Cannot connect to the local MCP. Make sure it is running.",

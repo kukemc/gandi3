@@ -16052,6 +16052,9 @@
   "无法连接 CLI，请检查本机服务或浏览器网络权限": [
     "src/agent/localMcp.ts:91"
   ],
+  "CLI 拒绝了当前编辑器来源，请检查可信来源设置后重试": [
+    "src/agent/localMcp.ts:92"
+  ],
   "无法连接到协作服务。": [
     "src/collab/ui/CollabPanel.tsx:151"
   ],
