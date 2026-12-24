@@ -16,6 +16,10 @@ import {t as i18nT} from '@/i18n';
 import {encodeProjectDocument, exportRangeFor, isProjectFile, parseProjectDocument, parseProjectPayload, projectTitleOf, reuseProjectFile, safeFileTitle, uniqueProjectName} from './gandi3MusicEditorPlusProject';
 import {loadPlusDraft, savePlusDraft, type PlusSample} from './gandi3MusicEditorPlusDraft';
 
+if (typeof window !== 'undefined') {
+    (window as unknown as {__GMW_NOTIFY__?: typeof toast}).__GMW_NOTIFY__ = toast;
+}
+
 type Props = {
     targetId?: string | null;
     followMedia?: unknown;
