@@ -182,9 +182,9 @@ const Tour: React.FC<{onClose: () => void}> = ({onClose}) => {
     return ready ? <TourSteps onClose={onClose} /> : null;
 };
 
-const TourSteps: React.FC<{onClose: () => void}> = ({onClose}) => {
+export const TourSteps: React.FC<{onClose: () => void; guide?: TourStep[]}> = ({onClose, guide}) => {
     // 这一屏的布局里没有目标的步骤（窄屏没有独立积木栏）开场就滤掉，进度才数得对。
-    const steps = useMemo(() => STEPS.filter(s => !s.targets || s.targets().length > 0), []);
+    const steps = useMemo(() => (guide ?? STEPS).filter(s => !s.targets || s.targets().length > 0), [guide]);
     const [index, setIndex] = useState(0);
     const step = steps[index];
     const dock = useDock();
@@ -235,15 +235,12 @@ const TourSteps: React.FC<{onClose: () => void}> = ({onClose}) => {
     }, [step]);
 
     const go = useCallback((delta: number): void => {
-        setIndex(i => {
-            const next = i + delta;
-            if (next >= steps.length) {
-                onClose();
-                return i;
-            }
-            return Math.max(0, next);
-        });
-    }, [steps.length, onClose]);
+        if (index + delta >= steps.length) {
+            onClose();
+            return;
+        }
+        setIndex(Math.max(0, index + delta));
+    }, [index, steps.length, onClose]);
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent): void => {
@@ -279,6 +276,7 @@ const TourSteps: React.FC<{onClose: () => void}> = ({onClose}) => {
     const pos = step.full
         ? {left: (window.innerWidth - width) / 2, top: window.innerHeight - cardH - 24}
         : placeCard(box, width, cardH);
+    if (guide) pos.left = Math.max(EDGE, Math.min(pos.left, window.innerWidth - width - EDGE));
     const ring: Box = box ?? {x: window.innerWidth / 2, y: window.innerHeight / 2, w: 0, h: 0};
 
     return createPortal(
@@ -312,14 +310,14 @@ const TourSteps: React.FC<{onClose: () => void}> = ({onClose}) => {
                     {step.demo === 'scenes' ? <SceneDemo /> : null}
                     <h2 className="tour-title">{t(step.title)}</h2>
                     <p className="tour-body">{t(step.body)}</p>
-                    {first ? <Highlights /> : null}
+                    {first && !guide ? <Highlights /> : null}
                     {step.live ? <LiveDemo kind={step.live} origin={origin} /> : null}
                     {step.versus ? (
                         <p className="tour-versus">
                             <span>{t('与 2.0 的区别')}</span>{t(step.versus)}
                         </p>
                     ) : null}
-                    {last ? (
+                    {last && !guide ? (
                         <dl className="tour-keys">
                             <div><dt><kbd>Ctrl</kbd><kbd>F</kbd></dt><dd>{t('全局搜索')}</dd></div>
                             <div><dt><kbd>Ctrl</kbd><kbd>P</kbd></dt><dd>{t('转到文件')}</dd></div>

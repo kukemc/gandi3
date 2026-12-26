@@ -22,6 +22,7 @@ import PaintPanel from '@/paint/PaintPanel';
  * 到目前为止它的全部验收都是无头的，没有人听过声音。
  */
 import SoundEditor from '@/sound2/ui/SoundEditor';
+import {MusicPlusGroup, type MusicWindow, musicPanel} from '@/sound2/ui/MusicPlusGroup';
 import VideoEditor from '@/files/VideoEditor';
 // 作品级资源库：全部造型 / 声音 / 文件一张表，见 library/。
 import LibraryPanel from '@/library/LibraryPanel';
@@ -711,6 +712,7 @@ const App: React.FC = () => {
         // 装配：给物体挂碰撞体、光源、发射器。独立一页，和造型编辑器分开。
         rig: id => (id ? <RigEditor targetId={id} /> : <div className="rig rig-empty">{i18nT('选一个角色')}</div>),
         sounds: (id, _fileId, following) => <SoundEditor targetId={id} followMedia={following} />,
+        musicPlus: () => null,
         video: () => <VideoEditor />,
         // 瓦片地图：选中的角色有地图就画它，没有就是新建入口。
         tilemap: id => <TilemapPanel targetId={id} />,
@@ -742,6 +744,7 @@ const App: React.FC = () => {
     // 造型/声音窗口此刻装的是哪份文件：页签得跟着写「造型 · 文件名」，见 registry。
     const imageSource = useImageSource();
     const audioSource = useAudioSource();
+    const [musicWindows, setMusicWindows] = useState<MusicWindow[]>([]);
     const panels = useMemo(() => {
         const ids = new Set(layoutIds);
         // 每种只有一个的面板都要定义出来，否则布局里没有它的时候，Ctrl+P 也
@@ -768,7 +771,7 @@ const App: React.FC = () => {
             }
         }
         return buildPanels(
-            [...ids], targetName, renderers, editingTargetId,
+            [...ids].filter(id => !id.startsWith('musicPlus#')), targetName, renderers, editingTargetId,
             (targetId, fileId) => {
                 const codeFile = getFile(targetId, fileId);
                 return codeFile ? baseName(codeFile.path) : null;
@@ -800,8 +803,8 @@ const App: React.FC = () => {
             ? {...def, aspect: () => engine.stageWidth / Math.max(1, engine.stageHeight)}
             : def.id === 'particles' && particleName
                 ? {...def, title: i18nT('粒子 · {name}', {name: particleName})}
-                : def));
-    }, [layoutIds, targetsKey, targetName, dormantSceneOf, renderers, editingTargetId,
+                : def)).concat(musicWindows.map(musicPanel));
+    }, [musicWindows, layoutIds, targetsKey, targetName, dormantSceneOf, renderers, editingTargetId,
         paletteFocusId, filesVersion, currentFileVersion, particleName, gandiFiles, followView,
         imageSource, audioSource]);
 
@@ -1062,7 +1065,9 @@ const App: React.FC = () => {
                         {/* 预览旧版本时停在布局顶上的一条，见 history/PreviewBar */}
                         <PreviewBar />
                         <div className="app-dock">
-                            <DockRoot />
+                            <MusicPlusGroup windows={musicWindows} setWindows={setMusicWindows}>
+                                <DockRoot />
+                            </MusicPlusGroup>
                         </div>
                     </div>
                     {libraryOpen ? (

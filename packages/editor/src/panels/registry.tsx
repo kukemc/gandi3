@@ -31,6 +31,7 @@ export type PanelKind =
     | 'blocks'
     | 'costumes'
     | 'sounds'
+    | 'musicPlus'
     /** Standalone video editor: this release is read-only, same window will gain editing later. */
     | 'video'
     | 'rig'
@@ -100,7 +101,7 @@ export const SINGLETON_KINDS: PanelKind[] = [
 export const PER_TARGET_KINDS: PanelKind[] = ['blocks', 'costumes', 'sounds', 'rig', 'tilemap'];
 
 /** 一个文件开一个：`file#<文件 id>`，文件 id 全作品唯一，所以不带 `@角色`。 */
-export const PER_FILE_KINDS: PanelKind[] = ['file'];
+export const PER_FILE_KINDS: PanelKind[] = ['file', 'musicPlus'];
 
 export interface PanelRef {
     kind: PanelKind;
@@ -196,6 +197,7 @@ export const KIND_TITLES: Record<PanelKind, string> = {
     blocks: tm('工作区'),
     costumes: tm('造型'),
     sounds: tm('声音'),
+    musicPlus: tm('音乐编辑器Plus'),
     video: tm('视频预览'),
     rig: tm('装配'),
     tilemap: tm('地图'),

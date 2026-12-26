@@ -95,6 +95,7 @@ import RecordModal from '@/sound/RecordModal';
 
 import SoundList, {type SoundListItem} from './SoundList';
 import Gandi3MusicEditorPlus from './Gandi3MusicEditorPlus';
+import {useOpenMusicPlus} from './MusicPlusGroup';
 import {bindPlusDraftToSound, newPlusDraftKey, plusSoundSessionKey} from './gandi3MusicEditorPlusDraft';
 import {listPlaceOf, setListPlace} from './listPlace';
 import {setSoundClipboard, soundClipboard} from '../clipboard';
@@ -1966,6 +1967,13 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
     const backToListRef = useRef(backToList);
     backToListRef.current = backToList;
 
+    const openMusicPlus = useOpenMusicPlus();
+    useEffect(() => {
+        if (!openMusicPlus || !plusKey || !targetId || !inEditor) return;
+        openMusicPlus({targetId, key: plusKey, followMedia, name: draft.current ? draftName.current : sounds.find(x => x.index === selected)?.name});
+        backToList();
+    }, [openMusicPlus, plusKey, targetId, inEditor, followMedia, backToList, sounds, selected]);
+
     /*
      * 资源面板「在声音编辑器中打开」：选中不等于进编辑器，得真的翻进去。请求可能先于
      * `targetId` 切到位（面板刚被打开、编辑目标刚换），先记着，等角色对上再开。
@@ -3449,7 +3457,7 @@ const SoundEditor: React.FC<{targetId: string | null; followMedia?: boolean}> = 
 
             <div className="s2-stage">
                 <div className="s2-canvas-host">{stage}</div>
-                {plusKey ? (
+                {plusKey && !openMusicPlus ? (
                     <div className="s2-plus-workshop is-active">
                         <Gandi3MusicEditorPlus targetId={targetId} sessionKey={plusKey} />
                     </div>

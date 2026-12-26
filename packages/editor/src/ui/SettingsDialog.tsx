@@ -786,6 +786,21 @@ const SettingsDialog: React.FC<{onClose: () => void; initialSection?: Section}> 
                                     />
                                 </Row>
 
+                                <div className="settings-group">{i18nT('音乐编辑器Plus')}</div>
+                                <Row
+                                    label={i18nT('展示位置')}
+                                    hint={i18nT('两种模式都能同时编辑多首乐曲。多窗口模式还可将钢琴和播放控制拆出，并同时打开不同轨道的 FX。')}
+                                >
+                                    <Select
+                                        value={settings.musicPlusMode}
+                                        options={[
+                                            {value: 'fixed', label: i18nT('单窗口模式')},
+                                            {value: 'floating', label: i18nT('多窗口模式')}
+                                        ]}
+                                        onChange={value => setSetting('musicPlusMode', value)}
+                                    />
+                                </Row>
+
                                 <div className="settings-group">{i18nT('高级')}</div>
                                 <Row label={i18nT('新作品默认开启原版增强')}>
                                     <Toggle

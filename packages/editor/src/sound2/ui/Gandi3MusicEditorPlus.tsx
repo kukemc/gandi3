@@ -8,6 +8,9 @@
  * sound of the current target.
  */
 import {useEffect, useRef, useState} from 'react';
+import {TourSteps} from '@/tour/Tour';
+import type {TourStep} from '@/tour/steps';
+import {tm} from '@/i18n';
 import {createFile, currentFiles, readFileById, ROOT_PLACE, writeFileBytesById} from '@/files/gandiFiles';
 import {assetUrl} from '@/embed/assetBase';
 import {uploadSound} from '@/vm/upload';
@@ -16,12 +19,19 @@ import {t as i18nT} from '@/i18n';
 import {encodeProjectDocument, exportRangeFor, isProjectFile, parseProjectDocument, parseProjectPayload, projectTitleOf, reuseProjectFile, safeFileTitle, uniqueProjectName} from './gandi3MusicEditorPlusProject';
 import {loadPlusDraft, savePlusDraft, type PlusSample} from './gandi3MusicEditorPlusDraft';
 
+if (typeof window !== 'undefined') {
+    (window as unknown as {__GMW_NOTIFY__?: typeof toast}).__GMW_NOTIFY__ = toast;
+}
+
 type Props = {
     targetId?: string | null;
     followMedia?: unknown;
     active?: boolean;
     /** 角色 + 当前乐曲；不同普通乐曲各有一份 Plus 草稿。 */
     sessionKey?: string;
+    connect?: (ui: WorkshopInstance | null) => void;
+    openSong?: (id: string, json: string, name: string) => boolean;
+    bindFile?: (id: string | null) => void;
 };
 
 type Any = Record<string, any>;
@@ -77,11 +87,49 @@ const pickFile = (accept: string): Promise<File | null> => new Promise(resolve =
     input.click();
 });
 
-export default function Gandi3MusicEditorPlus({targetId, active = true, sessionKey}: Props) {
+const GUIDE_KEY = 'gandi3.musicPlus.tourSeen';
+let guideShown = false;
+const musicGuide = (root: HTMLElement): TourStep[] => {
+    const spot = (selector: string) => () => Array.from(root.querySelectorAll(selector))
+        .filter(el => el.getClientRects().length > 0);
+    return [
+        {id: 'welcome', title: tm('欢迎使用 Gandi3 mEP'), body: tm('从四个音符开始，写一段自己的旋律。跟着高亮区域试一试，或随时跳过。')},
+        {id: 'tracks', title: tm('选一条乐器轨'), body: tm('点钢琴轨的名字选中它。MASTER 控制整首歌的音量，不用在这里写音符。'), targets: spot('.gmw-strips')},
+        {id: 'notes', title: tm('写下第一小节'), body: tm('点轨道右边的空白处，再点出现的 +Clip。点乐段选「编辑」，在网格里从左到右点四下。位置越高，音调越高。'), targets: spot('.gmw-surface')},
+        {id: 'play', title: tm('听听节奏'), body: tm('点三角形播放，再点一次暂停。上下拖动 BPM 调整速度，点回到开头按钮再听一遍。'), targets: spot('.gmw-transport')},
+        {id: 'fx', title: tm('给旋律加一点空间'), body: tm('点右侧箭头打开 FX，在「添加模块」里选混响。多窗口模式下，每条轨道都可以有自己的 FX 窗口。'), targets: spot('.gmw-edge-fx')},
+        {id: 'save', title: tm('把乐曲留在作品里'), body: tm('打开项目菜单，在「工程」里填写曲名并保存。「另存」可导出 ZIP 备份或 WAV 音频。'), targets: spot('.gmw-project-btn')},
+        {id: 'done', title: tm('轮到你了'), body: tm('想从一首完整的歌开始？先保存当前工程，再选「工程 → 模板 → 圣诞夜的小邮车」。在「关于」里可以重看本教程。')}
+    ];
+};
+
+export default function Gandi3MusicEditorPlus({targetId, active = true, sessionKey, connect, openSong, bindFile}: Props) {
+    const bridge = useRef({connect, openSong, bindFile});
+    bridge.current = {connect, openSong, bindFile};
     const hostRef = useRef<HTMLDivElement>(null);
     const uiRef = useRef<WorkshopInstance | null>(null);
     const fileIdRef = useRef<string | null>(null);
     const [failed, setFailed] = useState(false);
+    const [ready, setReady] = useState(false);
+    const [guide, setGuide] = useState<TourStep[] | null>(null);
+    useEffect(() => {
+        if (!ready || !active || guideShown) return;
+        const start = () => {
+            const root = hostRef.current;
+            if (guideShown) return true;
+            if (!root?.isConnected || !root.getClientRects().length || document.querySelector('.tour, .loader-inner')) return false;
+            guideShown = true;
+            try {
+                if (window.localStorage.getItem(GUIDE_KEY)) return true;
+                window.localStorage.setItem(GUIDE_KEY, '1');
+            } catch { /* 无本地存储时，仅在本次会话展示一次。 */ }
+            setGuide(musicGuide(root));
+            return true;
+        };
+        if (start()) return;
+        const timer = window.setInterval(() => { if (start()) window.clearInterval(timer); }, 200);
+        return () => window.clearInterval(timer);
+    }, [active, ready]);
 
     useEffect(() => {
         if (active) return;
@@ -179,8 +227,11 @@ export default function Gandi3MusicEditorPlus({targetId, active = true, sessionK
 
             let saving = false;
             ui.callbacks = {
+                openTutorial: () => {
+                    if (!disposed && hostRef.current) setGuide(musicGuide(hostRef.current));
+                },
                 // 插件里「新建工程」/套用模板也会走 setProject，必须同时断开旧文件绑定。
-                projectReplaced: () => { fileIdRef.current = null; },
+                projectReplaced: () => { fileIdRef.current = null; bridge.current.bindFile?.(null); },
                 saveProject: async () => {
                     if (saving) return;
                     saving = true;
@@ -197,6 +248,7 @@ export default function Gandi3MusicEditorPlus({targetId, active = true, sessionK
                         // Opening a file binds only that ID. A new song never overwrites a namesake.
                         if (opened) writeFileBytesById(opened.id, new TextEncoder().encode(json));
                         else fileIdRef.current = createFile(uniqueProjectName(title, files), 'Json', json, ROOT_PLACE, 'json').id;
+                        bridge.current.bindFile?.(fileIdRef.current);
                         ui.markProjectSaved(savedAt);
                         toast.success(i18nT('工程已保存到作品文件'));
                     } catch (error) {
@@ -214,6 +266,11 @@ export default function Gandi3MusicEditorPlus({targetId, active = true, sessionK
                     try {
                         const json = readFileById(id);
                         if (!json) { toast.warn(i18nT('找不到这个工程')); return false; }
+                        if (bridge.current.openSong) {
+                            const file = projectFiles().find(item => item.id === id);
+                            if (!file) return false;
+                            return bridge.current.openSong(id, json, projectTitleOf(file));
+                        }
                         return openProjectDocument(json, id);
                     } catch (error) {
                         toast.warn(i18nT('工程文件打不开：') + ((error as Error)?.message || error));
@@ -333,6 +390,8 @@ export default function Gandi3MusicEditorPlus({targetId, active = true, sessionK
                     }
                 }
             };
+            bridge.current.connect?.(ui);
+            setReady(true);
         };
 
         gmwReady().then(boot).catch(() => {
@@ -342,6 +401,7 @@ export default function Gandi3MusicEditorPlus({targetId, active = true, sessionK
 
         return () => {
             disposed = true;
+            bridge.current.connect?.(null);
             if (uiRef.current) {
                 try {
                     savePlusDraft(cacheKey, {
@@ -370,10 +430,13 @@ export default function Gandi3MusicEditorPlus({targetId, active = true, sessionK
     }
 
     return (
+        <>
+        {guide && active ? <TourSteps guide={guide} onClose={() => setGuide(null)} /> : null}
         <div
             className="gandi3-editor-plus-host"
             ref={hostRef}
             style={{position: 'absolute', inset: 0, overflow: 'hidden'}}
         />
+        </>
     );
 }
