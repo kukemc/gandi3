@@ -264,7 +264,12 @@ const prepareExtensionScript = async (url, {guard = () => {}, signal, timeout = 
         context.guard();
         if (!url) throw loadError('E_EXTENSION', 'Remote extension URL is null');
         const downloadURL = new URL(url);
-        downloadURL.searchParams.set('t', String(Date.now()));
+        // A timestamp query is only a cache-buster for HTTP(S). Appending it to a
+        // data: URL would change the script payload itself and make the extension
+        // fail with a syntax error.
+        if (downloadURL.protocol === 'http:' || downloadURL.protocol === 'https:') {
+            downloadURL.searchParams.set('t', String(Date.now()));
+        }
         const response = await context.wait(fetch(downloadURL.href, {signal: context.signal}));
         if (!response.ok) throw loadError('E_EXTENSION', `Extension download failed: HTTP ${response.status}`);
         const source = await context.wait(response.text());

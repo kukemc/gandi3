@@ -1244,7 +1244,11 @@ class ExtensionManager {
             const parsedURL = new URL(extensionURL);
             return (
                 parsedURL.protocol === 'https:' ||
-                parsedURL.protocol === 'http:'
+                parsedURL.protocol === 'http:' ||
+                // Local extension files are installed from a data: URL built by
+                // the editor. Only explicit user actions reach this path; remote
+                // and project-saved extensions still use the normal load path.
+                parsedURL.protocol === 'data:'
             );
         } catch (e) {
             return false;
