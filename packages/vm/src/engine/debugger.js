@@ -410,6 +410,16 @@ class Debugger {
         if (!variable || this.dataBreakpoints.has(variableId)) {
             return;
         }
+        // Reserve the id before rebuilding numeric-variable mode: the analysis
+        // must leave this variable in plain mode so compiled writes still reach
+        // the value setter installed below.
+        this.dataBreakpoints.set(variableId, null);
+        try {
+            require('../compiler/numeric-variables').update(this.runtime);
+        } catch (error) {
+            this.dataBreakpoints.delete(variableId);
+            throw error;
+        }
         const descriptor = Object.getOwnPropertyDescriptor(variable, 'value');
         let value = variable.value;
         const self = this;
@@ -453,6 +463,10 @@ class Debugger {
         delete entry.variable.value;
         entry.variable.value = current;
         this.dataBreakpoints.delete(variableId);
+        // Let numeric-only variables return to slot mode now that nothing is
+        // observing their `value` setter. Existing compiled scripts stay valid
+        // because the restored accessor reads the same slot.
+        require('../compiler/numeric-variables').update(this.runtime);
         this._rearm();
         this.runtime.emit('DEBUGGER_BREAKPOINTS_CHANGED', this.listBreakpoints());
     }
