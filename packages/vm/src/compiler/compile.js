@@ -20,6 +20,28 @@ const compile = (thread, sources = null) => {
 
     const procedures = {};
     const target = thread.target;
+    const canRunToCompletion = script => {
+        let safe = true;
+        const visit = value => {
+            if (!safe || !value || typeof value !== 'object') return;
+            if (Array.isArray(value)) {
+                for (const item of value) visit(item);
+                return;
+            }
+            if (value.kind === 'timer.get' ||
+                value.kind === 'control.wait' ||
+                value.kind === 'control.waitUntil' ||
+                value.kind === 'event.broadcastAndWait' ||
+                value.kind === 'procedures.callAsync' ||
+                value.kind === 'procedures.runBranch') {
+                safe = false;
+                return;
+            }
+            for (const child of Object.values(value)) visit(child);
+        };
+        visit(script.stack);
+        return safe;
+    };
 
     // Specialised procedure copies requested by scripts compiled so far: key -> {variant, bound}.
     const pending = new Map();
@@ -29,6 +51,13 @@ const compile = (thread, sources = null) => {
             if (!procedures[key] && !pending.has(key)) pending.set(key, descriptor);
         }
     };
+
+    for (const procedureData of Object.values(ir.procedures)) {
+        if (procedureData.isWarp && canRunToCompletion(procedureData)) {
+            procedureData.warpTimer = false;
+            procedureData.yields = false;
+        }
+    }
 
     const compileScript = (script, record = null) => {
         if (script.cachedCompileResult) {

@@ -107,6 +107,45 @@ export class Ink {
         this._touch((x0 < x1 ? x0 : x1) - radius, (y0 < y1 ? y0 : y1) - radius, (x0 > x1 ? x0 : x1) + reach, (y0 > y1 ? y0 : y1) + reach);
     }
 
+    // Adjacent colour/move pairs from Stage.penLines. Scratch numbers are
+    // AARRGGBB (zero alpha means opaque), Ink stores the bytes in RGBA order.
+    strokeBatch (x0, y0, commands, start, end, diameter) {
+        const radius = diameter / 2;
+        const reach = radius + 0.5;
+        let left = Infinity;
+        let bottom = Infinity;
+        let right = -Infinity;
+        let top = -Infinity;
+        for (let i = start; i < end; i += 6) {
+            const x1 = commands[i + 4];
+            const y1 = commands[i + 5];
+            const color = commands[i + 1] | 0;
+            if (!Number.isFinite(x0 + y0 + x1 + y1 + diameter)) {
+                x0 = x1;
+                y0 = y1;
+                continue;
+            }
+            const at = this._next();
+            if ((this.turns.length & 1) === 1) this.turns.push(this.count - 1);
+            const marks = this.marks;
+            marks[at] = x0;
+            marks[at + 1] = y0;
+            marks[at + 2] = x1;
+            marks[at + 3] = y1;
+            marks[at + RADIUS] = radius;
+            this.area += (Math.abs(x1 - x0) + Math.abs(y1 - y0) + diameter) * (diameter + 1);
+            this.words[at + DETAIL] = ((color >>> 16) & 255) | (color & 0xff00) |
+                ((color & 255) << 16) | (((color >>> 24) || 255) << 24);
+            left = Math.min(left, x0, x1);
+            bottom = Math.min(bottom, y0, y1);
+            right = Math.max(right, x0, x1);
+            top = Math.max(top, y0, y1);
+            x0 = x1;
+            y0 = y1;
+        }
+        if (left !== Infinity) this._touch(left - radius, bottom - radius, right + reach, top + reach);
+    }
+
     /** 盖下 world 里的 row 此刻的样子。 */
     stamp (world, row, images) {
         const image = world.imageOf(row);

@@ -1758,6 +1758,10 @@ class JSGenerator {
             break;
         }
         case 'control.repeat': {
+            const local = this.kernels && this.isWarp && this.frames.length === 1 && !this.inlineStack.length &&
+                this.target.runtime.compilerOptions.numericBackend !== 'off' &&
+                require('./warp-loop').compile(this, node);
+            if (local) this.source += `if (!(${local})) {\n`;
             const i = this.localVariables.next();
             const labels = this.openLoop(node.do);
             const times = this.descendInput(node.times).asNumber();
@@ -1822,6 +1826,7 @@ class JSGenerator {
             this.closeLoop(labels);
             this.yieldLoop();
             this.source += `}\n`;
+            if (local) this.source += '}\n';
             break;
         }
         case 'control.stopAll':

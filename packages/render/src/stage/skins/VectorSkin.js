@@ -161,11 +161,13 @@ export class VectorSkin extends Skin {
             const [old] = this.levels.values();
             return old || 0;
         }
-        const level = this._level(scale);
+        // 在栅格化之前限制尺寸。多个超出上限的缩放档共用同一张图。
+        const limit = this.textureLimit;
+        const level = Math.min(this._level(scale), Math.log2(limit / Math.max(this.width, this.height, 1)));
         let image = this.levels.get(level);
         if (!image) {
             const k = 2 ** level;
-            const [canvas, context] = makeCanvas(this.width * k, this.height * k);
+            const [canvas, context] = makeCanvas(Math.min(limit, this.width * k), Math.min(limit, this.height * k));
             // 宽高不是整数时画布多出不满一格的边，要画满：不然最后一列是半透明的，循环铺开时一块一条缝
             context.drawImage(this.image, 0, 0, canvas.width, canvas.height);
             image = this.store(0, canvas, false);

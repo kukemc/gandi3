@@ -1,4 +1,4 @@
-globalThis.__GANDI_ENGINE_BUILD__ = '2026-12-27T01:45:40.400Z';
+globalThis.__GANDI_ENGINE_BUILD__ = '2026-12-27T04:12:50.503Z';
 (() => {
   // core/src/l10n.js
   function uiText(text2, params) {

@@ -344,7 +344,8 @@ export class Stage extends EventEmitter {
         drawable.dispose();
         this.lighting.drop(id);
         if (this.folders) this.folders.drop(id);
-        this.drawables[id] = null;
+        // 「角色特效」用 Object.values(_allDrawables) 清理特效。保留编号空位，但不能枚举出 null。
+        delete this.drawables[id];
         this.freeDrawables.push(id);
         this.dirty = true;
     }
@@ -897,6 +898,13 @@ export class Stage extends EventEmitter {
         const skin = this._skinAs(id, PenSkin);
         skin.follow(this.drawables[by]);
         skin.line(attributes, x0, y0, x1, y1);
+    }
+
+    penLines (id, diameter, x, y, commands, start, end, by) {
+        const skin = this._skinAs(id, PenSkin);
+        skin.follow(this.drawables[by]);
+        skin.ink.strokeBatch(x, y, commands, start, end, diameter);
+        this.dirty = true;
     }
 
     penStamp (id, drawableId) {

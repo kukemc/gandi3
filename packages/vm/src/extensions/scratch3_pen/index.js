@@ -838,6 +838,44 @@ class Scratch3PenBlocks {
     setPenColorToColor (args, util) {
         this._setPenColorToColor(args.COLOR, util.target);
     }
+    _canBatch (target) {
+        return !target.visible && !target.isStage && !target.isModule && !target.dragging &&
+            !this.runtime.runtimeOptions.fencing && this.runtime.renderer &&
+            (!target.onTargetMoved || target.onTargetMoved === this._onTargetMoved);
+    }
+
+    // No block in the batch observes intermediate motion or pen state. Pass
+    // adjacent colour/move pairs to the renderer in order. Leave the final
+    // pair to the normal path to update HSV, drawable and collision state.
+    _drawBatch (target, commands) {
+        const state = this._getPenState(target);
+        const renderer = this.runtime.renderer;
+        for (let i = 0; i < commands.length; i += 3) {
+            const op = commands[i];
+            if (op === 1) {
+                if (state.penDown && renderer.penLines && commands[i + 3] === 2) {
+                    let end = i;
+                    while (commands[end + 6] === 1 && commands[end + 9] === 2) end += 6;
+                    if (end > i) {
+                        const id = this._penSkinOf(target);
+                        if (id >= 0) {
+                            renderer.penLines(id, state.penAttributes.diameter, target.x, target.y,
+                                commands, i, end, target.drawableID);
+                            target.x = commands[end - 2];
+                            target.y = commands[end - 1];
+                            i = end;
+                        }
+                    }
+                }
+                this._setPenColorToColor(commands[i + 1], target);
+            } else if (op === 2) target.setXY(commands[i + 1], commands[i + 2]);
+            else if (op === 3) this._penDown(target);
+            else if (op === 4) this._penUp(target);
+            else if (op === 5) this._setOrChangeColorParam('transparency', commands[i + 1], state, false);
+            else if (op === 6) target.interpolationData = null;
+        }
+    }
+
     _setPenColorToColor (color, target) { // used by compiler
         const penState = this._getPenState(target);
         const rgb = Cast.toRgbColorObject(color);

@@ -4,6 +4,7 @@ import {WebGL2Backend} from '../backend/webgl2/WebGL2Backend';
 
 const BACKENDS = {webgpu: WebGPUBackend, webgl2: WebGL2Backend};
 const RETRIES = 5;
+const RETRY_WAIT = 500;
 
 /** 地址栏加 ?backend=webgl2 只用这一种，排查显卡问题时用。 */
 const preferred = () => {
@@ -31,7 +32,10 @@ export class Engine {
         this.images.flush = ink => this._drawInk(ink);
         this.drawn = '';
         this.closed = false;
-        this.failures = 0;
+        this.lostBackend = null;
+        this.retryTimer = null;
+        this.connecting = false;
+        this.losses = 0;
         this.onGraphics = () => {}; // 'ready' 连上了，'lost' 断开了，'missing' 这台设备用不了
         this.ready = this._connect();
         this.ready.catch(error => {
@@ -51,11 +55,10 @@ export class Engine {
     /** 催一次：断开的显卡请尽快回来。 */
     askBack () {
         const {lostBackend} = this;
-        if (this.backend || !lostBackend) return;
-        if (this.failures > RETRIES) {
-            this.failures = 0;
-            this._recover(lostBackend);
-        } else if (lostBackend.askBack) lostBackend.askBack();
+        if (this.closed || this.backend || !lostBackend || this.connecting) return;
+        this.losses = 0;
+        clearTimeout(this.retryTimer);
+        this._recover(lostBackend);
     }
 
     invalidate () {
@@ -88,6 +91,8 @@ export class Engine {
 
     destroy () {
         this.closed = true;
+        clearTimeout(this.retryTimer);
+        this.lostBackend = null;
         if (this.backend) this.backend.destroy();
         this.backend = null;
     }
@@ -190,13 +195,21 @@ export class Engine {
                     return;
                 }
                 this.names = [name]; // 一块画布只能要一种上下文，重连也还是它
-                this._attach(backend);
+                try {
+                    this._attach(backend);
+                } catch (error) {
+                    // 设备已创建，重新上传纹理或首帧绘制仍可能失败。
+                    this.backend = null;
+                    this.images.attach(null);
+                    backend.destroy();
+                    throw error;
+                }
                 return;
             } catch (error) {
                 console.warn(`渲染后端 ${name} 启动失败`, error);
             }
         }
-        throw new Error('这台设备既不支持 WebGPU 也不支持 WebGL 2');
+        throw new Error(this.lostBackend ? '暂时无法重新连接渲染后端' : '这台设备既不支持 WebGPU 也不支持 WebGL 2');
     }
 
     _attach (backend) {
@@ -205,21 +218,56 @@ export class Engine {
         this.images.attach(backend);
         this.invalidate();
         this.draw();
+        this.lostBackend = null;
+        const since = Date.now();
         this.onGraphics('ready');
-        backend.lost.then(() => {
+        backend.lost.then(info => {
             if (this.closed || this.backend !== backend) return;
+            console.warn('渲染设备断开', backend.name, info?.reason, info?.message, this.images.bytes);
             this.lostBackend = backend;
             this.backend = null;
             this.images.attach(null);
+            // 刚恢复就再次断开时限制重建次数，防止反复分配整套纹理。
+            if (Date.now() - since > 10000) this.losses = 0;
+            this.losses++;
+            if (backend.restored) {
+                backend.restored.then(() => {
+                    if (this.closed || this.lostBackend !== backend) return;
+                    clearTimeout(this.retryTimer);
+                    this._recover(backend, 0, true);
+                });
+            }
             this.onGraphics('lost');
-            if (++this.failures <= RETRIES) this._recover(backend);
+            if (this.losses <= RETRIES) this._recover(backend);
         });
     }
 
-    async _recover (backend) {
-        const asking = backend.askBack && setInterval(() => backend.askBack(), 1000);
-        await backend.restored;
-        clearInterval(asking);
-        await this._connect().catch(error => console.error('显卡断开后没能恢复', error));
+    async _recover (backend, attempt = 0, restored = false) {
+        if (this.closed || this.lostBackend !== backend || this.connecting) return;
+        // WebGL 要先等浏览器归还上下文。即使停止催促，迟到的恢复事件也有效。
+        if (backend.restored && !restored && backend.gl.isContextLost()) {
+            backend.askBack();
+            if (attempt + 1 < RETRIES) {
+                this.retryTimer = setTimeout(() => this._recover(backend, attempt + 1), 1000);
+            }
+            return;
+        }
+        this.connecting = true;
+        try {
+            await this._connect();
+        } catch (error) {
+            if (this.closed) return;
+            if (attempt + 1 < RETRIES) {
+                this.retryTimer = setTimeout(() => this._recover(backend, attempt + 1), RETRY_WAIT * (attempt + 1));
+            } else {
+                console.error('显卡断开后没能恢复', error);
+            }
+        } finally {
+            this.connecting = false;
+            // 新设备的 lost 可能在 _connect 返回前就已兑现。
+            if (this.lostBackend && this.lostBackend !== backend && this.losses <= RETRIES) {
+                this._recover(this.lostBackend);
+            }
+        }
     }
 }

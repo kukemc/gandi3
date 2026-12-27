@@ -1103,6 +1103,11 @@ class TilemapManager {
         const data = layer.data();
         const skin = renderer.tilemap.getSkin(entry.skinId);
         if (!skin) return;
+        // 地图与造型共用角色本体。扩展换回普通造型后，在同步时恢复地图层。
+        // 只恢复仍属于这个视图的皮肤，避免编号复用后挂上别的地图。
+        if (skin.source === view && skin.wearers.size === 0) {
+            renderer.updateDrawableSkinId(entry.drawableID, entry.skinId);
+        }
         // 先问范围：擦掉边上的格子后要重算，重算了版本才变
         view.bounds; // eslint-disable-line no-unused-expressions
         const boundsKey = data.boundsVersion;

@@ -75,13 +75,17 @@ export class Skin {
     dispose () {}
 
     /** 把一块画布存成图片：放得进图集就进图集，太大的给它单独的纹理。 */
+    get textureLimit () {
+        return Math.min(MAX_SIDE, this.stage.packagerTextureDimension || MAX_SIDE);
+    }
+
     store (image, canvas, nearest) {
         const {images} = this.stage;
         const info = {
             width: this.width, height: this.height, centerX: this.centerX, centerY: this.centerY, nearest, normal: this.normal
         };
         // packagerTextureDimension：打包作品时可以把上限调低
-        const reduce = Math.min(1, Math.min(MAX_SIDE, this.stage.packagerTextureDimension || MAX_SIDE) / Math.max(canvas.width, canvas.height));
+        const reduce = Math.min(1, this.textureLimit / Math.max(canvas.width, canvas.height));
         let source = canvas;
         if (reduce < 1) {
             const [small, context] = makeCanvas(canvas.width * reduce, canvas.height * reduce);

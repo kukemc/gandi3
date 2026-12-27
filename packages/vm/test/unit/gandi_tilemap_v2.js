@@ -19,6 +19,24 @@ const {toRecord, applyRecord} = require('../../src/engine/tilemap/collab');
  */
 
 const DEFAULT_SB3 = path.resolve(__dirname, '../fixtures/default.sb3');
+test('地图层被换下后重新挂回，已挂载或编号被复用时不覆盖', t => {
+    const vm = makeTestVM();
+    const view = {layer: {data: () => ({})}, tint: [], parallax: [], map: {}};
+    const skin = {source: view, wearers: new Set(), refresh () {}, touch () {}};
+    const calls = [];
+    const renderer = {tilemap: {getSkin: () => skin}, updateDrawableSkinId: (...args) => calls.push(args)};
+    const sync = () => vm.runtime.tilemaps._syncView(renderer, {view, drawableID: 2, skinId: 9}, false);
+    sync();
+    skin.wearers.add(2);
+    sync();
+    skin.wearers.clear();
+    skin.source = {};
+    sync();
+    t.same(calls, [[2, 9]]);
+    vm.quit();
+    t.end();
+});
+
 const cx = c => -80 + ((c + 0.5) * 16);
 const cy = r => 64 - ((r + 0.5) * 16);
 

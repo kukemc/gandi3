@@ -1161,6 +1161,12 @@ html:not([data-hover-expand="off"]):not([data-hover-hold]):not([data-blur='off']
  * 舞台画面停了（WebGL 上下文被浏览器收走、没有回来），见 StagePanel。贴顶边居中，
  * 不挡点击：作品还在跑，舞台照样收鼠标。
  */
+/* 全屏切换时只在持有舞台画布的容器里显示一次，避免旧面板的提示叠在上面。 */
+.stage-stack:not(:has(> .stage-canvas)) > .stage-render-lost,
+.stage-stack > .stage-render-lost ~ .stage-render-lost {
+    display: none;
+}
+
 .stage-render-lost {
     position: absolute;
     top: 12px;
@@ -1185,6 +1191,7 @@ html:not([data-hover-expand="off"]):not([data-hover-hold]):not([data-blur='off']
 
 .stage-render-lost .settings-button {
     margin-top: 6px;
+    pointer-events: auto;
 }
 
 .stage-render-lost b {

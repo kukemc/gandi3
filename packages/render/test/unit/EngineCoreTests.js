@@ -8,16 +8,40 @@ const CORE = path.resolve(__dirname, '../../src/core');
 const fromEditor = Module.createRequire(path.resolve(__dirname, '../../../editor/package.json'));
 const esbuild = Module.createRequire(fromEditor.resolve('vite'))('esbuild');
 
-const load = names => {
+const load = (names, resolveDir = CORE) => {
     const {outputFiles} = esbuild.buildSync({
-        stdin: {contents: names.map(name => `export * as ${name} from './${name}.js';`).join('\n'), resolveDir: CORE},
+        stdin: {contents: names.map(name => `export * as ${name} from './${name}.js';`).join('\n'), resolveDir},
+        // SVG 字体依赖浏览器的 base64-loader，这组测试不加载造型。
+        packages: 'external',
         bundle: true, write: false, format: 'cjs', platform: 'node'
     });
     const built = new Module('core');
+    const originalRequire = Module.createRequire(__filename);
+    built.require = id => id === 'scratch-svg-renderer' ? {} : originalRequire(id);
     built._compile(outputFiles[0].text, path.join(CORE, 'bundle.cjs'));
     return built.exports;
 };
 const {Order, World, Camera, Images, Lighting, silhouette, walls, glsl, Query, Ink, Paper} = load(['Order', 'World', 'Camera', 'Images', 'Lighting', 'silhouette', 'walls', 'glsl', 'Query', 'Ink', 'Paper']);
+
+test('角色特效停止时只枚举仍存在的角色，空位可以复用', t => {
+    const {Stage} = load(['Stage'], path.resolve(CORE, '../stage')).Stage;
+    const stage = Object.create(Stage.prototype);
+    let cleared = 0;
+    const live = {clearExtraEffects () { cleared++; }};
+    stage.drawables = [{dispose () {}}, live];
+    stage.freeDrawables = [];
+    stage.lighting = {drop () {}};
+    stage.destroyDrawable(0);
+    stage.destroyDrawable(0);
+    for (const drawable of Object.values(stage._allDrawables)) {
+        if ('clearExtraEffects' in drawable) drawable.clearExtraEffects();
+    }
+    t.equal(cleared, 1);
+    t.equal(stage._allDrawables[1], live);
+    t.equal(stage._takeId(stage.freeDrawables, stage.drawables), 0);
+    t.equal(stage.freeDrawables.length, 0);
+    t.end();
+});
 
 const makeRandom = seed => {
     let s = seed;
