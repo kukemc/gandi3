@@ -449,4 +449,49 @@ test('unquoted dropdown values are lowered according to the selected dynamic var
         {baseBlocks: old.blocks});
 });
 
+test('a valid rewrite leaves no diagnostics from speculative variant lowering', () => {
+    const list = {type: 'string', menu: 'LIST_MENU'};
+    const earlierReporter = generated('runPythonAndReturn', 'reporter', 'lists.py', 'lookup', {}, {ARG_items: list});
+    const lastReporter = generated('runPythonAndReturn', 'reporter', 'lists.py', 'echo', {}, {ARG_items: {type: 'string', defaultValue: ''}});
+    const earlierCommand = generated('runPython', 'command', 'lists.py', 'store', {}, {ARG_items: list});
+    const lastCommand = generated('runPython', 'command', 'lists.py', 'plain', {items: 'str'});
+    const schema = schemaOf([{id: 'GandiPython',
+        blocks: [generic('runPythonAndReturn', 'reporter'), generic('runPython', 'command'),
+            earlierReporter, lastReporter, earlierCommand, lastCommand],
+        menus: {LIST_MENU: {acceptReporters: false, items: [['out', 'out'], ['second', 'second']]}}}]);
+    // 角色和舞台都有 out：当作输入时有歧义，当作下拉字段时合法
+    const variables = {
+        self: {out: {id: 'self-out', type: 'list'}},
+        stage: {out: {id: 'stage-out', type: 'list'}}
+    };
+    const cases = [
+        ['looks.say(GandiPython.runPythonAndReturn({ METHOD: "lookup", FILE: "lists.py", ARG_items: "second" }));',
+            'looks.say(GandiPython.runPythonAndReturn({ ARG_items: out }));', 'lookup'],
+        ['looks.say(Boolean(GandiPython.runPythonAndReturn({ METHOD: "lookup", FILE: "lists.py", ARG_items: "second" })));',
+            'looks.say(Boolean(GandiPython.runPythonAndReturn({ ARG_items: out })));', 'lookup'],
+        ['GandiPython.runPython({ METHOD: "store", FILE: "lists.py", ARG_items: "second" });',
+            'GandiPython.runPython({ ARG_items: out });', 'store'],
+        ['if (true) {\nGandiPython.runPython({ METHOD: "store", FILE: "lists.py", ARG_items: "second" });\n}',
+            'if (true) {\nGandiPython.runPython({ ARG_items: out });\n}', 'store']
+    ];
+    for (const [initial, rewrite, method] of cases) {
+        const created = compile(initial, schema, {variables});
+        const [original] = pythonBlocks(created.blocks);
+        const result = compileDsl(rewrite, {schema, variables, baseBlocks: created.blocks});
+        assert.deepEqual(result.diagnostics, [], rewrite);
+        assert.ok(result.blocks, rewrite);
+        const kept = result.blocks[original.id];
+        assert.ok(kept, rewrite);
+        assert.equal(infoOf(kept).extra.METHOD.name, method, rewrite);
+        assert.equal(kept.fields.ARG_items.value, 'out', rewrite);
+    }
+
+    // 最终选中的变体确实把参数当作输入时，歧义错误仍要报告
+    const created = compile('looks.say(GandiPython.runPythonAndReturn({ METHOD: "echo", FILE: "lists.py", ARG_items: "x" }));',
+        schema, {variables});
+    const invalid = compileDsl('looks.say(GandiPython.runPythonAndReturn({ ARG_items: out }));',
+        {schema, variables, baseBlocks: created.blocks});
+    assert.deepEqual([...new Set(invalid.diagnostics.map(item => item.code))], ['E_AMBIGUOUS_VAR']);
+});
+
 console.log(`python dynamic variants: ${passed} passed`);

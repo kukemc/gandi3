@@ -770,8 +770,8 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
         return {...item, positions: canonical.map(name => positions[order.indexOf(name)]),
             ...(item.argumentSpans ? {argumentSpans: canonical.map(name => item.argumentSpans![order.indexOf(name)])} : {})};
     };
-    // 父积木会先降级嵌套的动态积木；保留原文和当时的形参，等确定原积木后再按正确的变体降级
-    const dynamicLowering = new WeakMap<Call, {original: Call; parameters: Map<string, {type: string; name: string; label?: string; id?: string}> | null; variant?: unknown}>();
+    // 嵌套的动态积木先保留原文和当时的形参，等确定原积木后再降级，避免按错误的变体产生诊断
+    const dynamicLowering = new WeakMap<Call, {original: Call; parameters: Map<string, {type: string; name: string; label?: string; id?: string}> | null}>();
     /** asReporter：这次调用写在输入里（当值用），不是单独一句 */
     const lowerCall = (item: Call, asReporter = false, context?: {old?: VmBlock}): Call => {
         if (item.opcode === 'data_set') return lowerCall({...item, opcode: 'data_setvariableto'});
@@ -832,17 +832,16 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                     [names[index] ?? `arg${index + 1}`, isLambda(arg) ? arg : lowerValue(arg)]))}};
         }
         let spec = schema[item.opcode];
-        const dynamic = !!spec?.dynamicVariants?.length;
-        const previous = dynamic ? dynamicLowering.get(item) : undefined;
-        let dynamicRecord: {original: Call; parameters: typeof activeParameters; variant?: unknown} | undefined;
-        if (spec && dynamic) {
-            const anchored = anchorFor(item, item.opcode);
-            const old = context ? context.old : anchored ? blocks[anchored] : undefined;
-            const chosen = chooseDynamicVariant(item, spec, old);
+        if (spec?.dynamicVariants?.length) {
+            if (!context) {
+                if (dynamicLowering.has(item)) return item;
+                const deferred = {...item};
+                dynamicLowering.set(deferred, {original: item, parameters: activeParameters});
+                return deferred;
+            }
+            const chosen = chooseDynamicVariant(item, spec, context.old);
             if (chosen.variant) spec = variantSpec(spec, chosen.variant);
             else if (chosen.keepInfo) spec = specFromBlockInfo(spec, chosen.keepInfo);
-            dynamicRecord = previous ? {...previous, variant: chosen.variant ?? chosen.keepInfo} :
-                {original: item, parameters: activeParameters, variant: chosen.variant ?? chosen.keepInfo};
         }
         if (spec) item = reorderLegacy(item, spec);
         if (spec) item = structureCall(item, spec);
@@ -857,13 +856,11 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
         Object.entries(item.args).forEach(([key, arg]) => locate(key, arg));
         item.positions?.forEach((arg, index) => locate(slots[index], arg));
         const scope = item.callbackScope;
-        const lowered: Call = {...item, args: Object.fromEntries(Object.entries(item.args).map(([key, arg]) =>
+        return {...item, args: Object.fromEntries(Object.entries(item.args).map(([key, arg]) =>
             [key, scope && key === scope.key ? withParameters(scope.bindings, () => lowerValue(arg, !!spec?.fields[key])) :
                 lowerValue(arg, !!spec?.fields[key])])), positions: item.positions?.map((arg, index) =>
             lowerValue(arg, !!spec?.fields[slots[index]])),
         ...(Object.keys(fieldLocations).length ? {fieldLocations} : {})};
-        if (dynamicRecord) dynamicLowering.set(lowered, dynamicRecord);
-        return lowered;
     };
     const normalize = (call: Call): Call => {
         if (!call.positions) return call;
@@ -1479,13 +1476,10 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                 blocks[existingId] : undefined;
             const recorded = dynamicLowering.get(rawCall);
             if (recorded) {
-                const chosen = chooseDynamicVariant(recorded.original, dynamicBase, previous);
-                if ((chosen.variant ?? chosen.keepInfo) !== recorded.variant) {
-                    const parameters = activeParameters;
-                    activeParameters = recorded.parameters;
-                    try { return lowerCall(recorded.original, false, {old: previous}); }
-                    finally { activeParameters = parameters; }
-                }
+                const parameters = activeParameters;
+                activeParameters = recorded.parameters;
+                try { return lowerCall(recorded.original, false, {old: previous}); }
+                finally { activeParameters = parameters; }
             }
             return lowerCall(rawCall, false, {old: previous});
         };
