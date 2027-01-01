@@ -688,6 +688,15 @@ export const useEditor = (initial?: Doc) => {
     const anchorCache = useRef<{doc: Doc; points: Vec[]} | null>(null);
     /** 开始改字前那份文档和选中：收笔时用它记一步，打字过程中不记。 */
     const editBase = useRef<{doc: Doc; selection: NodeId[]} | null>(null);
+    /**
+     * 正在改的那个文字块，和 editing 同步，但当场就能读到。
+     *
+     * 结束改字可能在同一轮里被叫两次（输入框失焦一次，外面的按下又一次），第二次
+     * 拿到的还是上一次渲染的 editing；靠这个记号让第二次什么也不做。
+     */
+    const editingRef = useRef<NodeId | null>(null);
+    /** 开始改字时撤销栈有多长：新建的空文字块被丢掉时，把这期间属性栏记下的步骤一起撤掉。 */
+    const editUndoDepth = useRef(0);
     /** 点到了别人正拿着的图形（协作）：CostumeEditor 把提示装到这里。 */
     const lockedHit = useRef<((id: NodeId) => void) | null>(null);
     /*
@@ -1108,6 +1117,7 @@ export const useEditor = (initial?: Doc) => {
         setDocRaw(step.doc);
         setSelection(stillThere(step.doc, step.selection));
         setBitmap(null);
+        editingRef.current = null;
         setEditing(null);
         editBase.current = null;
         // 挑中的锚点指的是换掉之前那份文档里的点，留着会指到不存在的序号。
@@ -1132,6 +1142,7 @@ export const useEditor = (initial?: Doc) => {
         setDocRaw(step.doc);
         setSelection(stillThere(step.doc, step.selection));
         setBitmap(null);
+        editingRef.current = null;
         setEditing(null);
         editBase.current = null;
         // 挑中的锚点指的是换掉之前那份文档里的点，留着会指到不存在的序号。
@@ -2079,8 +2090,10 @@ export const useEditor = (initial?: Doc) => {
             };
             const next = {...now, children: [...now.children, node]};
             editBase.current = {doc: now, selection: sel};
+            editUndoDepth.current = undoStack.current.length;
             setDocState(next);
             setSelection([node.id]);
+            editingRef.current = node.id;
             setEditing(node.id);
             setTool('select');
             return;
@@ -2267,7 +2280,9 @@ export const useEditor = (initial?: Doc) => {
             // 双击文字直接开始改字，而不是只选中它。
             if (node && node.kind === 'text') {
                 editBase.current = {doc: now, selection: sel};
+                editUndoDepth.current = undoStack.current.length;
                 setSelection([target]);
+                editingRef.current = target;
                 setEditing(target);
                 return;
             }
@@ -3637,7 +3652,8 @@ export const useEditor = (initial?: Doc) => {
          * 但确实存在的东西，是个只会碍事的产物。
          */
         endEditing: useCallback(() => {
-            const id = editing;
+            const id = editingRef.current;
+            editingRef.current = null;
             setEditing(null);
             const base = editBase.current;
             editBase.current = null;
@@ -3659,6 +3675,9 @@ export const useEditor = (initial?: Doc) => {
              */
             const wasNew = findNode(base.doc, id) === null;
             if (empty && wasNew) {
+                // 输入前在属性栏改过字体之类：那些步骤的「之前」里还有这个空文字块，留着的话
+                // 撤销一次会把它变回来。
+                undoStack.current.length = Math.min(undoStack.current.length, editUndoDepth.current);
                 setDocState(base.doc);
                 setSelection([]);
                 return;
@@ -3676,7 +3695,7 @@ export const useEditor = (initial?: Doc) => {
                 setDocState(removeNodes(now, [id]));
                 setSelection([]);
             }
-        }, [editing, commit]),
+        }, [commit]),
         /**
          * 复制、剪切、粘贴。
          *
@@ -4169,6 +4188,7 @@ export const useEditor = (initial?: Doc) => {
             setBitmap(null);
             setDragging(false);
             setPaintStroke(null);
+            editingRef.current = null;
             setEditing(null);
             editBase.current = null;
             setPen(null);
