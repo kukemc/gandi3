@@ -43,6 +43,108 @@ const compile = (thread, sources = null) => {
         return safe;
     };
 
+
+/**
+ * jsgen 认识的 IR 节点种类（switch 里的 case）。扩展可以往 IR 里塞自己的种类（例如 moreDataTypes 的
+ * lambda 积木 `…_findInList`），由扩展补丁生成代码，其中可能带 `yield*`。
+ */
+const KNOWN_KINDS = new Set([
+    '_gandi_layer_', '_gandi_rotationstyle_', '_gandi_stretchx_', '_gandi_stretchy_', '_gandi_visible_', 'addons.call',
+    'args.bodyParam', 'args.boolean', 'args.ccw_hat_parameter', 'args.lazy', 'args.stringNumber', 'boolean',
+    'brightness', 'color', 'compat', 'constant', 'control.createClone', 'control.deleteClone',
+    'control.exitLoop', 'control.for', 'control.if', 'control.isClone', 'control.repeat', 'control.stopAll',
+    'control.stopOthers', 'control.stopScript', 'control.switch', 'control.targetId', 'control.wait', 'control.waitUntil',
+    'control.warp', 'control.while', 'counter.clear', 'counter.get', 'counter.increment', 'direction',
+    'event.broadcast', 'event.broadcastAndWait', 'gandi.blockMutation', 'hat.edge', 'hat.predicate', 'hex',
+    'interpolation.enabled', 'interpolation.gotoXY', 'interpolation.pointInDirection', 'interpolation.projectFramerate', 'interpolation.setEffect', 'interpolation.setMode',
+    'interpolation.setSize', 'interpolation.setTolerance', 'interpolation.snap', 'keyboard.pressed', 'list.add', 'list.contains',
+    'list.contents', 'list.count', 'list.delete', 'list.deleteAll', 'list.get', 'list.hide',
+    'list.indexOf', 'list.insert', 'list.length', 'list.replace', 'list.show', 'looks.backdropName',
+    'looks.backdropNumber', 'looks.backwardLayers', 'looks.changeEffect', 'looks.changeSize', 'looks.changeStretch', 'looks.changeStretchX',
+    'looks.changeStretchY', 'looks.clearEffects', 'looks.costumeCount', 'looks.costumeInfo', 'looks.costumeName', 'looks.costumeNumber',
+    'looks.effectValue', 'looks.forwardLayers', 'looks.goToBack', 'looks.goToFront', 'looks.goToLayer', 'looks.hide',
+    'looks.layer', 'looks.nextBackdrop', 'looks.nextCostume', 'looks.setBubbleColor', 'looks.setBubbleStyle', 'looks.setEffect',
+    'looks.setSize', 'looks.setStretch', 'looks.setStretchX', 'looks.setStretchY', 'looks.show', 'looks.size',
+    'looks.stretch', 'looks.switchBackdrop', 'looks.switchCostume', 'looks.visible', 'motion.changeX', 'motion.changeY',
+    'motion.direction', 'motion.directionBetween', 'motion.distanceBetween', 'motion.follow', 'motion.glide', 'motion.glideTo',
+    'motion.ifOnEdgeBounce', 'motion.isRotationStyle', 'motion.movegrid', 'motion.rotationCenterOffset', 'motion.rotationStyle', 'motion.setDirection',
+    'motion.setRotationCenterOffset', 'motion.setRotationStyle', 'motion.setX', 'motion.setXY', 'motion.setY', 'motion.step',
+    'motion.unfollow', 'motion.x', 'motion.y', 'mouse.button', 'mouse.down', 'mouse.x',
+    'mouse.y', 'noop', 'number', 'op.10^', 'op.abs', 'op.acos',
+    'op.add', 'op.and', 'op.asin', 'op.atan', 'op.ceiling', 'op.clamp',
+    'op.contains', 'op.cos', 'op.divide', 'op.e^', 'op.equals', 'op.floor',
+    'op.greater', 'op.join', 'op.length', 'op.less', 'op.letterOf', 'op.ln',
+    'op.log', 'op.logBase', 'op.mapRange', 'op.mod', 'op.multiply', 'op.not',
+    'op.nthRoot', 'op.or', 'op.power', 'op.random', 'op.round', 'op.roundTo',
+    'op.sign', 'op.sin', 'op.sqrt', 'op.strictEquals', 'op.subtract', 'op.tan',
+    'op.ternary', 'opacity', 'pen.changeParam', 'pen.changeSize', 'pen.clear', 'pen.down',
+    'pen.isDown', 'pen.legacyChangeHue', 'pen.legacyChangeShade', 'pen.legacySetHue', 'pen.legacySetShade', 'pen.param',
+    'pen.setColor', 'pen.setParam', 'pen.setSize', 'pen.stamp', 'pen.stampSprite', 'pen.up',
+    'procedures.branch', 'procedures.call', 'procedures.callAsync', 'procedures.callWithReturn', 'procedures.lazyArgument', 'procedures.return',
+    'procedures.runBranch', 'raw', 'saturation', 'sensing.answer', 'sensing.colorTouchingColor', 'sensing.date',
+    'sensing.dayofweek', 'sensing.daysSince2000', 'sensing.deltaTime', 'sensing.distance', 'sensing.framerate', 'sensing.hour',
+    'sensing.minute', 'sensing.month', 'sensing.of', 'sensing.perSecond', 'sensing.second', 'sensing.setDragMode',
+    'sensing.stageHeight', 'sensing.stageWidth', 'sensing.touching', 'sensing.touchingColor', 'sensing.username', 'sensing.year',
+    'size', 'sound.changeTagVolume', 'sound.clearEffects', 'sound.control', 'sound.duration', 'sound.effectValue',
+    'sound.isPlaying', 'sound.playFrom', 'sound.setEffect', 'sound.setTag', 'sound.setTagVolume', 'sound.setVolume',
+    'sound.stopAll', 'sound.tagControl', 'sound.tagVolume', 'sound.volume', 'string', 'timer.get',
+    'timer.reset', 'tw.debugger', 'tw.lastKeyPressed', 'var.get', 'var.hide', 'var.set',
+    'var.show', 'visualReport',
+]);
+
+/**
+ * 这段脚本（或它调用的自制积木）里有没有「必须让出」的东西：会等待的积木、没声明同步的兼容层积木、
+ * 扩展自己的 IR 节点、C 型自制积木的身体。warp 自制积木里的循环不算 —— 那正是可以去掉生成器的情况。
+ * @param {object} script IR 脚本。
+ * @param {object} procedures 所有自制积木的 IR。
+ * @param {Set<object>} seen 防止递归调用绕圈。
+ * @returns {boolean} 是否必须保留生成器。
+ */
+const mustYield = (script, procedures, seen) => {
+    let found = false;
+    const visit = value => {
+        if (found || !value || typeof value !== 'object') return;
+        if (Array.isArray(value)) {
+            for (const item of value) visit(item);
+            return;
+        }
+        const kind = value.kind;
+        if (typeof kind === 'string') {
+            if (kind === 'timer.get' || kind === 'control.wait' || kind === 'control.waitUntil' ||
+                kind === 'event.broadcastAndWait' || kind === 'procedures.callAsync' ||
+                kind === 'procedures.runBranch') {
+                found = true;
+                return;
+            }
+            if (kind === 'compat') {
+                const spec = value.compile;
+                if (!spec || !(spec.sync || spec.js)) {
+                    found = true;
+                    return;
+                }
+            } else if (!KNOWN_KINDS.has(kind)) {
+                // 扩展自己的节点：不知道它会不会 yield*，按会处理
+                found = true;
+                return;
+            }
+            if ((kind === 'procedures.call' || kind === 'procedures.callWithReturn') &&
+                typeof value.variant === 'string') {
+                const callee = procedures[value.variant];
+                if (callee && !seen.has(callee)) {
+                    seen.add(callee);
+                    if (mustYield(callee, procedures, seen)) {
+                        found = true;
+                        return;
+                    }
+                }
+            }
+        }
+        for (const child of Object.values(value)) visit(child);
+    };
+    visit(script.stack);
+    return found;
+};
+
     // Specialised procedure copies requested by scripts compiled so far: key -> {variant, bound}.
     const pending = new Map();
     const collect = requests => {
@@ -53,7 +155,10 @@ const compile = (thread, sources = null) => {
     };
 
     for (const procedureData of Object.values(ir.procedures)) {
-        if (procedureData.isWarp && canRunToCompletion(procedureData)) {
+        if (procedureData.isWarp && canRunToCompletion(procedureData) &&
+            // 扩展的 lambda 积木等会在生成的代码里 yield*，但 canRunToCompletion 不认识它们。
+            // 这种 warp 自制积木若被改成普通函数，`yield` 会被当成变量，调用时直接报错、脚本卡住（GANDI-949）。
+            !(procedureData.yields && mustYield(procedureData, ir.procedures, new Set([procedureData])))) {
             procedureData.warpTimer = false;
             procedureData.yields = false;
         }
