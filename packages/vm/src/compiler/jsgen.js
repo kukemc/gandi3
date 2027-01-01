@@ -773,7 +773,9 @@ class JSGenerator {
     tryInlineProcedure (node) {
         if (!JSGenerator.inlining) return false;
         const data = this.ir.procedures[node.variant];
-        if (!data || data.stack === null || data.yields) return false;
+        if (!data || data.stack === null) return false;
+        const inlineGlide = data.yields && data.inlineIntoGenerator && this.script.yields;
+        if (data.yields && !inlineGlide) return false;
         // Anything that can yield or that recurses stays a real call.
         if (data.procedureCode === this.script.procedureCode) return false;
         if (this.inlineStack.length >= JSGenerator.INLINE_MAX_DEPTH) return false;
