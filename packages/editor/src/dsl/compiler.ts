@@ -380,7 +380,7 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
     const procedureLabel = (call: Call): string => {
         const template = String(call.args.proccode);
         let index = 0;
-        return template.replace(/%([snbc])(?:\[([^\]]*)\])?/g, (_, type: string, explicit?: string) => {
+        return template.replace(/%([snbcp])(?:\[([^\]]*)\])?/g, (_, type: string, explicit?: string) => {
             const parameter = call.parameters?.[index++] ?? `arg${index}`;
             return `%${type}[${explicit ?? parameter}]`;
         });
@@ -389,7 +389,7 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
      * 当前作用域里 形参标识符 → {参数类型, 参数真名}。define 的形参是 argument_reporter_*；hat 的形参
      * 是 ccw_hat_parameter（type 'h'，值按名字取，名字对不上读成空串）。
      */
-    let activeParameters: Map<string, {type: string; name: string; label?: string}> | null = null;
+    let activeParameters: Map<string, {type: string; name: string; label?: string; id?: string}> | null = null;
     /** 在回调体里编一段：形参（hat 参数椭圆 / 可再生 reporter）进入作用域，里层看得见外层的 */
     const withParameters = <T, >(bindings: NonNullable<Call['callbackScope']>['bindings'], run: () => T): T => {
         const previous = activeParameters;
@@ -465,7 +465,8 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                 return field ? parameter.name : {opcode: parameter.name, args: Object.create(null), line, column, comment: item.comment};
             }
             if (parameter) return field ? parameter.name : {opcode: parameter.type === 'h' ? 'ccw_hat_parameter' :
-                parameter.type === 'b' ? 'argument_reporter_boolean' : 'argument_reporter_string_number',
+                parameter.type === 'b' ? 'argument_reporter_boolean' : parameter.type === 'p' ? 'argument_reporter_branch' :
+                    'argument_reporter_string_number',
             args: {VALUE: parameter.name}, line, column, comment: item.comment};
             if (!binding) return implicitVariable(item, field);
             if (binding.type === 'broadcast') return binding.name;
@@ -775,7 +776,7 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                     opcode: orphan.opcodes.size === 1 ? [...orphan.opcodes][0] : asReporter ? 'procedures_call_with_return' : 'procedures_call',
                     args: {proccode, args: Object.fromEntries((item.positions ?? []).map((arg, index) => [`arg${index + 1}`, lowerValue(arg)]))}};
             }
-            const names = [...proccode.matchAll(/%[snbc]\[([^\]]+)\]/g)].map(match => match[1]);
+            const names = [...proccode.matchAll(/%[snbcp]\[([^\]]+)\]/g)].map(match => match[1]);
             const supplied = item.positions ?? [];
             const definition = parseProcedure(proccode);
             const meta = procedures.get(definition.code)?.mutation;
@@ -850,13 +851,13 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
         try {
             procedures.set(String(mutation.proccode), {mutation, names: JSON.parse(String(mutation.argumentnames ?? '[]')),
                 ids: JSON.parse(String(mutation.argumentids ?? '[]')),
-                types: [...String(mutation.proccode).matchAll(/%([snbc])/g)].map(match => match[1])});
+                types: [...String(mutation.proccode).matchAll(/%([snbcp])/g)].map(match => match[1])});
         } catch { /* Malformed project metadata is reported when its definition is edited. */ }
     }
     const parseProcedure = (label: string): {code: string; names: string[]; types: string[]} => {
         const names: string[] = [];
         const types: string[] = [];
-        const code = label.replace(/%([snbc])(?:\[([^\]]+)\])?/g, (_, type: string, name?: string) => {
+        const code = label.replace(/%([snbcp])(?:\[([^\]]+)\])?/g, (_, type: string, name?: string) => {
             types.push(type);
             names.push(name ?? `arg${names.length + 1}`);
             return `%${type}`;
@@ -879,7 +880,7 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
     // Keep their ID-mapped metadata when editing only this legacy signature.
     const keepSignatureOptions = (call: Call): boolean => !call.parameters?.length &&
         !call.rows && !call.lazy && !call.menus && !call.colours && call.args.argumentoptions === undefined &&
-        /%[snbc]\[/.test(String(call.args.proccode));
+        /%[snbcp]\[/.test(String(call.args.proccode));
     /** 写了哪几个形参：降级前在 call.lazy，降级后在 call.args.lazy */
     const lazyNames = (call: Call): string[] => (call.args.lazy as string[] | undefined) ?? call.lazy ?? [];
     const lazyIndices = (call: Call, types: string[]): Set<number> => new Set(lazyNames(call)
@@ -980,7 +981,7 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
             const anchoredMutation = anchoredPrototype?.opcode === 'procedures_prototype' ? anchoredPrototype.mutation : undefined;
             const oldNames = parseArray(anchoredMutation?.argumentnames);
             const oldIds = parseArray(anchoredMutation?.argumentids);
-            const oldTypes = [...String(anchoredMutation?.proccode ?? '').matchAll(/%([snbc])/g)].map(match => match[1]);
+            const oldTypes = [...String(anchoredMutation?.proccode ?? '').matchAll(/%([snbcp])/g)].map(match => match[1]);
             const anchored = !!anchoredMutation && !!oldNames && !!oldIds && oldNames.length === oldTypes.length &&
                 oldIds.length === oldTypes.length && oldNames.every(name => typeof name === 'string') &&
                 oldIds.every(id => typeof id === 'string' && !!id) && new Set(oldIds).size === oldIds.length;
@@ -1349,6 +1350,12 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
         }
         block.next = null;
         blocks[id] = block;
+        if (block.opcode === 'argument_reporter_branch' && block.mutation?.paramid === undefined) {
+            const owner = [...(activeParameters?.values() ?? [])].find(parameter =>
+                parameter.type === 'p' && parameter.name === String(block.fields.VALUE?.value ?? call.args.VALUE ?? ''));
+            if (owner?.id) block.mutation = {...block.mutation, tagName: 'mutation', children: block.mutation?.children ?? [],
+                paramid: owner.id};
+        }
         if (dynamic) {
             const groups = variadicOf(call.opcode, staticSpec) ?? [];
             // 紧凑写法 / 形参写法：槽数是明说的，一定写 mutation（和编辑器一样）；具名写法的起始槽数、
@@ -1419,6 +1426,8 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
         let argumentsToCompile = call.args;
         const procedureTypes: Record<string, string> = Object.create(null);
         const procedureShadows: Record<string, string> = Object.create(null);
+        /** 积木堆参数（%p）的槽 → 参数 id 和名字：调用上那一格默认是一颗写着参数名的影子椭圆 */
+        const branchArgumentSlots: Record<string, {id: string; name: string}> = Object.create(null);
         const procedureMenuDefaults: Record<string, string> = Object.create(null);
         if (call.opcode === 'procedures_definition') {
             if (typeof call.args.proccode !== 'string' || typeof call.args.warp !== 'boolean') {
@@ -1554,7 +1563,8 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                     if (!legacyPrototype) spec.ids.forEach((argumentId, index) => {
                         const type = spec.types[index];
                         if (type === 'c') return;
-                        const opcode = type === 'b' ? 'argument_reporter_boolean' : 'argument_reporter_string_number';
+                        const opcode = type === 'b' ? 'argument_reporter_boolean' : type === 'p' ? 'argument_reporter_branch' :
+                            'argument_reporter_string_number';
                         const previous = prototype.inputs[argumentId]?.block;
                         const reporterId = pick(opcode, previous);
                         used.add(reporterId);
@@ -1562,6 +1572,9 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                         blocks[reporterId] = {...blocks[reporterId], id: reporterId, opcode, parent: prototypeId, next: null,
                             inputs: {}, fields: {VALUE: {...oldField, name: 'VALUE', value: spec.names[index]}}, shadow: true,
                             topLevel: false};
+                        // 积木堆参数椭圆按参数 id 认（mutation.paramid），和 Blockly 建出来的一样
+                        if (type === 'p') blocks[reporterId].mutation = {...blocks[reporterId].mutation,
+                            tagName: 'mutation', children: blocks[reporterId].mutation?.children ?? [], paramid: argumentId};
                         argumentInputs[argumentId] = {name: argumentId, block: reporterId, shadow: reporterId};
                     });
                     // 原型上本来就多着的输入（参数表里早就没有的旧参数留下的）：文本里看不见，原样留着
@@ -1684,7 +1697,9 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                         const menu = menuOptions[index];
                         const kind = argumentKind(menu);
                         procedureShadows[slot] = kind === 'menu' ? 'procedures_dropdown_arg' :
-                            kind === 'colour' ? 'colour_picker' : procedure.types[index] === 'n' ? 'math_number' : 'text';
+                            kind === 'colour' ? 'colour_picker' : procedure.types[index] === 'p' ? 'argument_reporter_branch' :
+                                procedure.types[index] === 'n' ? 'math_number' : 'text';
+                        if (procedure.types[index] === 'p') branchArgumentSlots[slot] = {id: inputId, name: name ?? fallbackName};
                         if (Array.isArray(menu) && menu.length) procedureMenuDefaults[slot] = String(menu[0]);
                         if (kind === 'colour') procedureMenuDefaults[slot] = COLOUR_ARGUMENT_DEFAULT;
                     }
@@ -1988,6 +2003,45 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                 input.shadow = shadowId;
             } else diagnose(call, 'E_SLOT_TYPE', `Unsupported value for ${key}`);
         }
+        /*
+         * 积木堆参数（%p）在调用上是一颗影子椭圆（argument_reporter_branch，mutation.paramid 记参数 id），
+         * 拖它复制出来的椭圆靠这个 id 取值。文字里它写成椭圆上的名字（或空着的 _）：还原成椭圆。
+         * 用户塞进去的别的积木照旧，底下补一颗椭圆当影子。
+         */
+        for (const [slot, branchArgument] of Object.entries(branchArgumentSlots)) {
+            const input = block.inputs[slot];
+            if (!input) continue;
+            const current = input.block ? blocks[input.block] : undefined;
+            const stamp = (reporter: VmBlock): void => {
+                reporter.opcode = 'argument_reporter_branch';
+                reporter.shadow = true;
+                reporter.fields = {VALUE: {name: 'VALUE', value: branchArgument.name}};
+                reporter.mutation = {...reporter.mutation, tagName: 'mutation', children: reporter.mutation?.children ?? [],
+                    paramid: branchArgument.id};
+            };
+            const isDefault = !current || (current.shadow && ['text', 'math_number', 'argument_reporter_branch'].includes(current.opcode));
+            if (isDefault) {
+                const ovalId = current && current.shadow ? current.id : pick('argument_reporter_branch');
+                const oval: VmBlock = blocks[ovalId] ?? {id: ovalId, opcode: 'argument_reporter_branch', parent: id, next: null,
+                    inputs: {}, fields: {}, shadow: true, topLevel: false};
+                stamp(oval);
+                oval.parent = id;
+                blocks[ovalId] = oval;
+                used.add(ovalId);
+                input.block = ovalId;
+                input.shadow = ovalId;
+                if (input.shadow !== undefined && current && current.id !== ovalId) delete blocks[current.id];
+            } else {
+                const shadowId = input.shadow && blocks[input.shadow] && input.shadow !== input.block ? input.shadow :
+                    pick('argument_reporter_branch');
+                const oval: VmBlock = blocks[shadowId] ?? {id: shadowId, opcode: 'argument_reporter_branch', parent: id, next: null,
+                    inputs: {}, fields: {}, shadow: true, topLevel: false};
+                stamp(oval);
+                blocks[shadowId] = oval;
+                used.add(shadowId);
+                input.shadow = shadowId;
+            }
+        }
         if (call.opcode === 'control_stop') {
             // 下面能不能接积木由所选项决定，存在 mutation 里（和 Blockly 的 mutationToDom 一样），不由文字写
             const hasnext = String(block.fields.STOP_OPTION?.value === 'other scripts in sprite');
@@ -2017,9 +2071,12 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
             if (spec && spec.shape !== 'hat') diagnose(call, 'E_SLOT_TYPE', `${call.opcode} is not a hat`);
             const previousParameters = activeParameters;
             if (call.opcode === 'procedures_definition') {
-                const slots = [...String(procedureLabel(rawCall)).matchAll(/%([snbc])\[([^\]]*)\]/g)];
+                const slots = [...String(procedureLabel(rawCall)).matchAll(/%([snbcp])\[([^\]]*)\]/g)];
+                // 积木堆参数（%p）的椭圆按参数 id 认：体内引用它时写进 mutation.paramid
+                const branchIds = procedures.get(parseProcedure(String(rawCall.args.proccode)).code)?.ids ?? [];
                 activeParameters = new Map((rawCall.parameters ?? []).map((identifier, index) =>
-                    [identifier, {type: slots[index]?.[1] ?? 's', name: slots[index]?.[2] ?? identifier}]));
+                    [identifier, {type: slots[index]?.[1] ?? 's', name: slots[index]?.[2] ?? identifier,
+                        ...(slots[index]?.[1] === 'p' && branchIds[index] ? {id: String(branchIds[index])} : {})}]));
             } else if (call.hatBindings) {
                 // hat 回调的形参：体内用到就是一块 ccw_hat_parameter（字是椭圆里的参数名）；作用域只在这个 hat 体
                 activeParameters = new Map(call.hatBindings.map(binding =>

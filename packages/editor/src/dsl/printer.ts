@@ -524,7 +524,8 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
                 return primary(alias);
             }
         }
-        if (child.opcode === 'argument_reporter_string_number' || child.opcode === 'argument_reporter_boolean') {
+        if (child.opcode === 'argument_reporter_string_number' || child.opcode === 'argument_reporter_boolean' ||
+            (child.opcode === 'argument_reporter_branch' && !child.shadow)) {
             const name = String(child.fields.VALUE?.value ?? '');
             const parameter = activeParameterNames.get(name);
             if (parameter) {
@@ -1161,7 +1162,7 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
             const plainName = (name: string, n: number): boolean => plainParameter(name, n, names, validateName);
             const parameters = parameterIdentifierList(names, validateName);
             let index = 0;
-            const template = String(mutation?.proccode ?? '').replace(/%[snbc]/g, match => {
+            const template = String(mutation?.proccode ?? '').replace(/%[snbcp]/g, match => {
                 const n = index++;
                 const name = names[n];
                 return name !== undefined && !plainName(name, n) && !name.includes(']') ? `${match}[${name}]` : match;
@@ -1169,7 +1170,7 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
             const previousBranches = activeBranchNames;
             const previousParameters = activeParameterNames;
             activeBranchNames = new Set(parameters.filter((_, index) =>
-                [...String(mutation?.proccode ?? '').matchAll(/%([snbc])/g)][index]?.[1] === 'c'));
+                [...String(mutation?.proccode ?? '').matchAll(/%([snbcp])/g)][index]?.[1] === 'c'));
             // 定义体里的参数积木只记着参数名：同名时取第一个（VM 也是按名字找的）
             activeParameterNames = new Map();
             names.forEach((name, n) => { if (!activeParameterNames.has(name)) activeParameterNames.set(name, parameters[n]); });
@@ -1184,7 +1185,7 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
         if (block.opcode === 'procedures_call' || block.opcode === 'procedures_call_with_return') {
             const code = String(block.mutation?.proccode ?? '');
             const ids = parseArray(block.mutation?.argumentids);
-            const types = [...code.matchAll(/%([snbc])/g)].map(match => match[1]);
+            const types = [...code.matchAll(/%([snbcp])/g)].map(match => match[1]);
             const menus = parseMenus(block.mutation?.argumentoptions);
             const args = ids.map((id, index) => {
                 // 和编译器的 procedureShadows 同一条：带下拉的参数是下拉框，颜色参数是调色板，%n 数字框，其余文字框
@@ -1427,14 +1428,14 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
                 try { options = JSON.parse(String(prototype?.mutation?.argumentoptions ?? 'null')); } catch { options = null; }
                 if (Array.isArray(options) && options.some(isLazyArgument)) {
                     const formal = parameterIdentifierList(parseArray(prototype?.mutation?.argumentnames), validateName);
-                    const types = [...String(prototype?.mutation?.proccode ?? '').matchAll(/%([snbc])/g)].map(match => match[1]);
+                    const types = [...String(prototype?.mutation?.proccode ?? '').matchAll(/%([snbcp])/g)].map(match => match[1]);
                     const lazy = formal.filter((_, index) => types[index] !== 'c' && isLazyArgument(options[index]));
                     if (lazy.length) directives.push(`@lazy(${lazy.join(', ')})`);
                 }
                 // 下拉菜单 @menu(形参, [...])、颜色参数 @colour(形参)：不写出来 AI 就看不到，改一遍还会把它们弄丢
                 if (Array.isArray(options) && options.some(item => argumentKind(item) !== 'plain')) {
                     const formal = parameterIdentifierList(parseArray(prototype?.mutation?.argumentnames), validateName);
-                    const types = [...String(prototype?.mutation?.proccode ?? '').matchAll(/%([snbc])/g)].map(match => match[1]);
+                    const types = [...String(prototype?.mutation?.proccode ?? '').matchAll(/%([snbcp])/g)].map(match => match[1]);
                     const colours: string[] = [];
                     formal.forEach((name, index) => {
                         if (types[index] === 'b' || types[index] === 'c' || !name) return;
