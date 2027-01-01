@@ -669,6 +669,9 @@ Blockly.BlockSvg.prototype.updateColour = function() {
           field.box_.setAttribute('stroke', this.getColourTertiary());
         }
       }
+      if (field instanceof Blockly.FieldTextDropdown) {
+        field.updateTextDropdownColour_(fillColour);
+      }
       field.setText(null);
     }
   }
@@ -716,12 +719,22 @@ Blockly.BlockSvg.prototype.labelFill_ = null;
  * @private
  */
 Blockly.BlockSvg.inkOn_ = function(hex) {
+  var l = Blockly.BlockSvg.luminance_(hex);
+  return l > 0.4 ? '#000000' : '#FFFFFF';
+};
+
+/**
+ * #RRGGBB 的相对亮度。
+ * @param {string} hex 颜色。
+ * @return {number} 相对亮度。
+ * @private
+ */
+Blockly.BlockSvg.luminance_ = function(hex) {
   var lin = function(i) {
     var c = parseInt(hex.substr(i, 2), 16) / 255;
     return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
   };
-  var l = 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5);
-  return l > 0.4 ? '#000000' : '#FFFFFF';
+  return 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5);
 };
 
 /**

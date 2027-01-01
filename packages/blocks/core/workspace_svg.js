@@ -3700,6 +3700,13 @@ Blockly.WorkspaceSvg.prototype.recolour = function(colours, opt_gridColour, opt_
       var field = Blockly.Colours.textField;
       if (block.getColour().toUpperCase() !== String(field).toUpperCase()) {
         block.setColour(field, field, block.getColourTertiary());
+      } else if (block.rendered && block.inputList.some(function(input) {
+        return input.fieldRow.some(function(f) {
+          return f instanceof Blockly.FieldTextDropdown && f.dropdownFirst_;
+        });
+      })) {
+        // 底色没变、只换了输入框字色时，可输入下拉也要跟着换。
+        block.updateColour();
       }
       continue;
     }
@@ -3755,6 +3762,23 @@ Blockly.WorkspaceSvg.prototype.recolour = function(colours, opt_gridColour, opt_
       block.refreshStackColour_();
     }
   }
+  // 创建于非白色输入框主题下的扩展菜单，以及其他浅色可输入下拉，也要跟随新的文字配色。
+  for (var t = 0; t < blocks.length; t++) {
+    var dropdownBlock = blocks[t];
+    if (!dropdownBlock.rendered || dropdownBlock.fieldColoured_ ||
+        dropdownBlock.isInsertionMarker()) {
+      continue;
+    }
+    var hasTextDropdown = dropdownBlock.inputList.some(function(input) {
+      return input.fieldRow.some(function(f) {
+        return f instanceof Blockly.FieldTextDropdown && f.dropdownFirst_;
+      });
+    });
+    if (hasTextDropdown) {
+      dropdownBlock.updateColour();
+    }
+  }
+
   if (opt_gridColour && this.grid_) {
     this.grid_.setColour(opt_gridColour);
   }

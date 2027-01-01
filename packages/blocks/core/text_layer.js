@@ -851,7 +851,8 @@ Blockly.TextLayer.prototype.draw = function() {
       }
       // 白字那一类跟着积木配色走（BlockSvg.updateLabelColour_），每块积木可以不一样
       var want = spec.fill ?
-          ((item.field.sourceBlock_ && item.field.sourceBlock_.labelFill_) || spec.fill) :
+          (item.field.textDropdownColour_ ||
+          (item.field.sourceBlock_ && item.field.sourceBlock_.labelFill_) || spec.fill) :
           darkFill;
       if (want !== fill) {
         fill = want;

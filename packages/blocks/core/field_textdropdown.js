@@ -124,6 +124,99 @@ Blockly.FieldTextDropdown.prototype.init = function() {
 };
 
 /**
+ * 可输入下拉框当前的字色。只有使用普通文本输入框底色的扩展菜单需要单独设置。
+ * @type {?string}
+ * @private
+ */
+Blockly.FieldTextDropdown.prototype.textDropdownColour_ = null;
+
+/**
+ * 高级数据结构等扩展把可输入下拉菜单设成白色，让它看起来和普通文本输入框一样。
+ * 默认的下拉文字和箭头是白色的，在这种底色上会看不见。这里按实际底色选择字色，
+ * 同时供 SVG 和画布文字层使用；扩展分类色上的原生可输入下拉保持原样。
+ * @param {string} fillColour 积木当前的底色。
+ * @package
+ */
+Blockly.FieldTextDropdown.prototype.updateTextDropdownColour_ = function(fillColour) {
+  var block = this.sourceBlock_;
+  if (!this.dropdownFirst_ || !block || !this.textElement_) {
+    return;
+  }
+  var colour = null;
+  var background = this.box_ ? this.box_.getAttribute('fill') : fillColour;
+  var isHex = function(value) {
+    return typeof value == 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
+  };
+  var same = function(a, b) {
+    return typeof a == 'string' && typeof b == 'string' &&
+        a.toUpperCase() === b.toUpperCase();
+  };
+  if (isHex(background)) {
+    /*
+     * fieldColoured_ 只在第一次上色时、且颜色恰好等于当时的输入框底色时才会记下。
+     * 深色输入框主题下新建或重建的白色菜单没有这个标记，所以还要根据声明的颜色
+     * 和当前实际底色判断。
+     */
+    var raw = block.colourRaw_;
+    var inputStyle = block.fieldColoured_;
+    if (!inputStyle && raw && same(raw[0], raw[1])) {
+      inputStyle = (same(raw[0], '#FFFFFF') ||
+          same(raw[0], Blockly.Colours.textField)) &&
+          (block.isShadow() || !!this.box_);
+    }
+    var light = Blockly.BlockSvg.inkOn_(background) === '#000000';
+    if (inputStyle || (light && !block.labelFill_)) {
+      var inputText = Blockly.Colours.text || '#575E75';
+      var readableInput = false;
+      if (isHex(inputText)) {
+        var a = Blockly.BlockSvg.luminance_(background);
+        var b = Blockly.BlockSvg.luminance_(inputText);
+        var ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        readableInput = ratio >= 4.5;
+      }
+      if (same(background, Blockly.Colours.textField) &&
+          (readableInput || !isHex(inputText))) {
+        colour = inputText;
+      } else if (light) {
+        if (readableInput) {
+          colour = inputText;
+        } else {
+          // 主题的输入框文字不适合当前底色时，改用黑色或输入框常用的深灰色。
+          colour = (a + 0.05) / (Blockly.BlockSvg.luminance_('#575E75') + 0.05) >= 4.5 ?
+              '#575E75' : '#000000';
+        }
+      } else {
+        colour = '#FFFFFF';
+      }
+    }
+  }
+  if (colour !== this.textDropdownColour_) {
+    this.textDropdownColour_ = colour;
+    if (colour) {
+      this.textElement_.style.setProperty('fill', colour, 'important');
+    } else {
+      this.textElement_.style.removeProperty('fill');
+    }
+    if (block.workspace && block.workspace.textLayer) {
+      block.workspace.textLayer.invalidate();
+      block.workspace.textLayer.scheduleDraw();
+    }
+  }
+  if (this.arrow_) {
+    // 配色主题可以直接给文字指定颜色；箭头仍要根据实际底色选择深浅。
+    var arrowLight = isHex(background) &&
+        Blockly.BlockSvg.inkOn_(background) === '#000000';
+    if (colour || (arrowLight && block.labelFill_)) {
+      this.arrow_.style.filter = arrowLight ? 'brightness(0)' : 'none';
+      this.textDropdownArrowColoured_ = true;
+    } else if (this.textDropdownArrowColoured_) {
+      this.arrow_.style.filter = '';
+      this.textDropdownArrowColoured_ = false;
+    }
+  }
+};
+
+/**
  * Close the input widget if this input is being deleted.
  */
 Blockly.FieldTextDropdown.prototype.dispose = function() {

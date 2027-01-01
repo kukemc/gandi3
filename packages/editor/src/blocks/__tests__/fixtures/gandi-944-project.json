@@ -1,0 +1,120 @@
+{
+  "targets": [
+    {
+      "isStage": true,
+      "name": "Stage",
+      "variables": {},
+      "lists": {},
+      "broadcasts": {},
+      "blocks": {},
+      "comments": {},
+      "currentCostume": 0,
+      "costumes": [],
+      "sounds": [],
+      "volume": 100,
+      "layerOrder": 0,
+      "tempo": 60,
+      "videoTransparency": 50,
+      "videoState": "on",
+      "textToSpeechLanguage": null
+    },
+    {
+      "isStage": false,
+      "name": "Cassy Dance",
+      "variables": {},
+      "lists": {},
+      "broadcasts": {},
+      "blocks": {
+        "i#9nPpnqN!`;EO$+TkvU": {
+          "opcode": "test.moreDataTypes_ifObjectPropExist",
+          "next": null,
+          "parent": null,
+          "inputs": {
+            "NAME_OR_OBJ": [
+              1,
+              "I|2WEJ]7x]aWeVF_/NX?"
+            ],
+            "PROP": [
+              1,
+              [
+                10,
+                "属性"
+              ]
+            ]
+          },
+          "fields": {},
+          "shadow": false,
+          "hidden": false,
+          "locked": false,
+          "topLevel": true,
+          "x": 10,
+          "y": 374
+        },
+        "I|2WEJ]7x]aWeVF_/NX?": {
+          "opcode": "test.moreDataTypes_menu_TEMP_OBJ",
+          "next": null,
+          "parent": "i#9nPpnqN!`;EO$+TkvU",
+          "inputs": {},
+          "fields": {
+            "TEMP_OBJ": [
+              "对象",
+              null
+            ]
+          },
+          "shadow": true,
+          "hidden": false,
+          "locked": false,
+          "topLevel": false
+        },
+        "u$]=nvZ#:/9%2GVlf{fs": {
+          "opcode": "test.moreDataTypes_ifObjectPropExist",
+          "next": null,
+          "parent": null,
+          "inputs": {
+            "NAME_OR_OBJ": [
+              1,
+              [
+                10,
+                "对象"
+              ]
+            ],
+            "PROP": [
+              1,
+              [
+                10,
+                "属性"
+              ]
+            ]
+          },
+          "fields": {},
+          "shadow": false,
+          "hidden": false,
+          "locked": false,
+          "topLevel": true,
+          "x": 0,
+          "y": 452
+        }
+      },
+      "comments": {},
+      "currentCostume": 0,
+      "costumes": [],
+      "sounds": [],
+      "volume": 100,
+      "layerOrder": 1,
+      "visible": true,
+      "x": 0,
+      "y": 0,
+      "size": 100,
+      "direction": 90,
+      "draggable": false,
+      "rotationStyle": "all around"
+    }
+  ],
+  "monitors": [],
+  "extensions": [],
+  "meta": {
+    "semver": "3.0.0",
+    "vm": "0.2.0",
+    "agent": ""
+  }
+}
