@@ -16,6 +16,7 @@ import type {NativeBuildRequest} from '@gandi-packager/core';
 import type {ExportSettings} from '@/client/exportSettings';
 import {extensionServiceURLs} from '@/config/site';
 import {createOfficialExtensionServicePlugin} from './packagerRuntime/officialExtensionServicePlugin';
+import {packagedLoudnessHostScript} from './packagerRuntime/loudness';
 import {installOfficialExtensionServiceResponder} from './packagerRuntime/officialExtensionServiceServer';
 import {t, tm} from '@/i18n';
 
@@ -461,6 +462,7 @@ export const createDesktopPackager = (getProjectKey: () => string): HostExport =
 
             const prepared = await packager.prepare(inspected, {
                 runtime: 'gandi3',
+                inject: {scripts: [packagedLoudnessHostScript]},
                 ...(precompile ? {precompile: true} : {}),
                 ...(iconBytes ? {icon: iconBytes} : {}),
                 loadingScreen: {
