@@ -33,7 +33,8 @@ export class BrowserVideoProvider {
 
     constructor(
         private readonly onError: (error: unknown) => void = error => console.warn('Cannot open camera:', error),
-        private readonly onEnded: () => void = () => undefined
+        private readonly onEnded: () => void = () => undefined,
+        private readonly onEnable: () => void = () => undefined
     ) {}
 
     get active(): boolean {
@@ -49,6 +50,7 @@ export class BrowserVideoProvider {
     enableVideo(): Promise<boolean> {
         if (this.disposed) return Promise.resolve(false);
         if (this.session) return this.session.promise;
+        this.onEnable();
 
         const devices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
         if (!devices || typeof devices.getUserMedia !== 'function' || typeof document === 'undefined') {
@@ -212,7 +214,11 @@ export const installVideoProvider = (
     const device = runtime.ioDevices.video;
     let suspended = false;
     let pageHidden = false;
-    const provider: BrowserVideoProvider = new BrowserVideoProvider(onError, () => device.disableVideo());
+    // Enabling video directly supersedes any earlier suspension.
+    const provider: BrowserVideoProvider = new BrowserVideoProvider(onError, () => device.disableVideo(), () => {
+        suspended = false;
+        pageHidden = false;
+    });
     vm.setVideoProvider(provider);
 
     const restoreVideo = (): void => {
@@ -240,7 +246,10 @@ export const installVideoProvider = (
         pageHidden = false;
     };
     const pageHide = (): void => {
-        if (provider.active) pageHidden = true;
+        if (provider.active) {
+            suspended = false;
+            pageHidden = true;
+        }
         releaseCamera();
     };
     const pageShow = (event: PageTransitionEvent): void => {

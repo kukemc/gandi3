@@ -319,6 +319,35 @@ test('restoring a cached page reopens only a camera that pagehide released',asyn
     assert.equal(live(f.env),0);
 });
 
+test('restoring a cached page reopens a camera that was turned on directly after Stop',async t=>{
+    const f=await fixture(t);
+    const ext=await f.add();
+    f.vm.stopAll();
+    f.installation.suspend();
+    assert.equal(live(f.env),0);
+
+    ext.videoToggle({VIDEO_STATE:'on-flipped'});await settle();await settle();
+    assert.equal(live(f.env),1);
+    assert.equal(f.env.calls.length,2);
+
+    window.dispatchEvent(Object.assign(new Event('pagehide'),{persisted:true}));
+    assert.equal(live(f.env),0);
+    window.dispatchEvent(Object.assign(new Event('pageshow'),{persisted:true}));
+    await settle();await settle();
+    assert.equal(live(f.env),1,'the camera active before pagehide is restored');
+    assert.equal(f.video.videoReady,true);
+    assert.equal(f.video.mirror,false);
+    assert.equal(f.env.calls.length,3);
+
+    f.vm.stopAll();
+    f.installation.suspend();
+    window.dispatchEvent(Object.assign(new Event('pagehide'),{persisted:true}));
+    window.dispatchEvent(Object.assign(new Event('pageshow'),{persisted:true}));
+    await settle();await settle();
+    assert.equal(live(f.env),0,'stopping again keeps the camera off');
+    assert.equal(f.env.calls.length,3);
+});
+
 test('unloading a project releases camera and renderer resources; saved projects restore their state',async t=>{
     const f=await fixture(t);
     const old=await f.add();
