@@ -3,6 +3,7 @@ import type {BlockSpec, Schema, VariadicGroup, VariadicSlot} from './compiler';
 import coreSchema from './core-schema.json';
 import {callbackLayout, callbackParamName, dynamicShape, firstDynamic, hatLayout, hatParamDefault, mutationMatches, slotName,
     isActorGroup, isShaderVector, variadicOf} from './dynamic';
+import {blockInfoOf, methodNameOf, sameVariant, specFromBlockInfo, variantSpec} from './dynamicVariants';
 import {displaySceneMenuValue, isSceneMenuOpcode, type SceneMenus} from './menuRefs';
 import {parse} from 'acorn';
 import {readProcedureLayout} from './procedureLayout';
@@ -1368,7 +1369,21 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
             }
         }
         const dynamic = schema[block.opcode] && dynamicShape(block.opcode, schema[block.opcode], [], block);
-        const spec = dynamic?.spec ?? schema[block.opcode];
+        let spec = dynamic?.spec ?? schema[block.opcode];
+        // 动态扩展积木的变体（GandiPython）：按这块自己的 blockInfo 取签名，生成的积木写回 METHOD / FILE，
+        // 编回来时才能挑回同一个变体
+        let variantSelectors: string[] = [];
+        const variants = schema[block.opcode]?.dynamicVariants;
+        const instanceInfo = variants?.length ? blockInfoOf(block) : null;
+        if (variants?.length && instanceInfo) {
+            const known = variants.find(variant => sameVariant(variant.blockInfo, instanceInfo));
+            spec = known ? variantSpec(schema[block.opcode], known) : specFromBlockInfo(schema[block.opcode], instanceInfo);
+            const method = methodNameOf(instanceInfo);
+            if (method !== undefined) {
+                const file = typeof instanceInfo.extra?.FILE === 'string' ? instanceInfo.extra.FILE : undefined;
+                variantSelectors = [`METHOD: ${scalar(method)}`, ...(file !== undefined ? [`FILE: ${scalar(file)}`] : [])];
+            }
+        }
         if (!spec) {
             missing.set(block.opcode, (missing.get(block.opcode) ?? 0) + 1);
             // 继续往下走，把这块下面的积木也查一遍：一次报全所有缺的积木，不用改一个再撞下一个
@@ -1391,7 +1406,7 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
             });
         }
         const namedExtension = !!(options.namedExtensions && spec.extension);
-        const positional = !!spec && !namedExtension &&
+        const positional = !!spec && !namedExtension && !variantSelectors.length &&
             !dynamic?.mutation && actual.every(name => names.includes(name)) &&
             !actual.some(name => block.fields[name] && block.inputs[name]);
         const slot = (name: string): string => {
@@ -1544,8 +1559,9 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
         const written = positional ? [...names] : actual;
         while (positional && written.length && spec.fields[written[written.length - 1]] && !block.fields[written[written.length - 1]] &&
             !block.inputs[written[written.length - 1]]) written.pop();
-        const args = written.map(name => positional ? slot(name) :
-            `${validateName(name) ? name : scalar(name)}: ${slot(name)}`);
+        const args = [...variantSelectors, ...written.filter(name => !variantSelectors.length ||
+            (name !== 'METHOD' && name !== 'FILE')).map(name => positional ? slot(name) :
+            `${validateName(name) ? name : scalar(name)}: ${slot(name)}`)];
         const callbackRaw = callback ? callbackText() : null;
         // 回调不能塞进 `{...}` 里：具名写法写成 call({...}, () => {...})（parser 认第二个参数）
         if (positional) return `${opcode}(${guardFirst([...args, ...(callbackRaw ? [callbackRaw] : [])]).join(', ')})`;

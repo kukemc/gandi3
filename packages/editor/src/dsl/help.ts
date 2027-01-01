@@ -90,10 +90,24 @@ export const getBlocksHelp = (query: string, extensions: Schema = {}, limit = 20
         tokens.every(token => [opcode, spec.category, displayOpcode(opcode, spec.category), spec.text?.zh, spec.text?.en,
             spec.variant?.label, spec.variant?.text, ...(spec.variant ? [visibleWords(spec.variant.text).replace(/\s+/g, ''),
                 visibleWords(spec.text?.en).replace(/\s+/g, '')] : [])]
-            .some(value => lower(value).includes(token))));
+            .some(value => lower(value).includes(token)) ||
+            (spec.dynamicVariants ?? []).some(variant => [variant.text?.en, variant.method, variant.file]
+                .some(value => lower(value).includes(token)))));
     entries.sort(([left], [right]) => Number(right.toLocaleLowerCase() === needle) -
         Number(left.toLocaleLowerCase() === needle) || left.localeCompare(right));
-    return entries.slice(0, limit).map(([opcode, spec]) => {
+    // 动态扩展积木（GandiPython）同一操作码有多个变体：每个变体各列一条，示例带上 METHOD / FILE
+    const expanded: Array<[string, BlockSpec, string[]?]> = [];
+    for (const [opcode, spec] of entries) {
+        const variants = spec.dynamicVariants;
+        if (!variants?.length) { expanded.push([opcode, spec]); continue; }
+        for (const variant of variants) {
+            const selectors = variant.method !== undefined ? [`METHOD: ${JSON.stringify(variant.method)}`,
+                ...(variant.file !== undefined ? [`FILE: ${JSON.stringify(variant.file)}`] : [])] : undefined;
+            expanded.push([opcode, {...spec, shape: variant.shape, inputs: variant.inputs, fields: variant.fields,
+                parameters: variant.parameters, ...(variant.text ? {text: variant.text} : {})}, selectors]);
+        }
+    }
+    return expanded.slice(0, limit).map(([opcode, spec, variantSelectors]) => {
         // 示例要能照抄：数字框给数字、菜单给第一个选项、变量 / 列表 / 广播给声明过的名字（写法见 get_guide variables）
         // hat 的参数椭圆不是位置参数：写成回调的形参 (a, b) => {...}（形参个数决定可增减的槽数）
         const layout = hatLayout(spec);
@@ -164,7 +178,12 @@ export const getBlocksHelp = (query: string, extensions: Schema = {}, limit = 20
             return input?.type === 'number' ? '0' : '""';
         });
         const call = displayOpcode(opcode, spec.category);
-        const args = [...slots, ...groups].join(', ');
+        const args = variantSelectors ?
+            `{ ${[...variantSelectors, ...[...slots, ...groups].map((text, index) => {
+                const name = [...fixed, ...groups][index];
+                return name && /^[A-Za-z_$][\w$]*$/.test(name) ? `${name}: ${text}` : text;
+            })].join(', ')} }` :
+            [...slots, ...groups].join(', ');
         const opcodeText = opcode.startsWith('event_when') ? `when.${opcode.slice(10)}` : call;
         const callbackArgument = callback ? `(${callback.slots.map(name => callbackParamName(opcode, name, spec)).join(', ')}) => ${
             callback.kind === 'branch' ? '{}' : example1(spec.inputs[callback.body])}` : '';
