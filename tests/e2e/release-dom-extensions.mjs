@@ -6,6 +6,15 @@ import {launch} from './lib.mjs';
 
 const server = await preview({
     configFile: false,
+    plugins: [{
+        name: 'test-host',
+        configurePreviewServer({middlewares}) {
+            middlewares.use('/host.html', (_req, res) => {
+                res.setHeader('Content-Type', 'text/html');
+                res.end('<!doctype html><body></body>');
+            });
+        }
+    }],
     build: {outDir: fileURLToPath(new URL('../../packages/editor/dist-embed/', import.meta.url))},
     preview: {host: '127.0.0.1', port: 0, open: false}
 });
@@ -15,13 +24,14 @@ try {
     browser = session.browser;
     const {page} = session;
     const {port} = server.httpServer.address();
-    await page.goto(`http://127.0.0.1:${port}/gandi3-player.js`);
+    // 浏览器可能直接下载 .js，使用同源空白页面挂载播放器。
+    await page.goto(`http://127.0.0.1:${port}/host.html`);
     await page.evaluate(async () => {
-        const {mountReleasePlayer} = await import('/gandi3-player.js');
+        const {mountPlayer} = await import('/gandi3-player.js');
         const stage = document.createElement('div');
         stage.style.cssText = 'width:480px;height:360px';
         document.body.replaceChildren(stage);
-        const player = window.player = await mountReleasePlayer(stage);
+        const player = window.player = await mountPlayer(stage);
         const blocks = {};
         const text = value => [1, [10, value]];
         const block = (key, opcode, parent, next, inputs = {}) => {

@@ -88,6 +88,25 @@ class GandiCamera {
                 block('moveTo', '镜头用 [SECONDS] 秒移到 x [X] y [Y]', 'camera move to x [X] y [Y] over [SECONDS] secs', {SECONDS: number(1), X: number(0), Y: number(0)}, {
                     compile: undefined, tooltip: tr('同时停止跟随。', 'Also stops following.')
                 }),
+                block('setPosition', '将摄像机位置设为 x [X] y [Y]', 'set camera position to x [X] y [Y]',
+                    {X: number(0), Y: number(0)}, {
+                        tooltip: tr('立即移动，不经过渡，并停止当前跟随。', 'Move immediately, without a transition, and stop the current follow.')
+                    }),
+                block('cameraProperty', '将摄像机的 [PROP] [ACTION] [VALUE]', 'camera [PROP] [ACTION] [VALUE]',
+                    {PROP: menu('rigProps', 'rotation'), ACTION: menu('cameraPropertyActions', 'set'), VALUE: number(0)}, {
+                        tooltip: tr('用一个积木设置或增加当前相机的任意属性。百分比属性按积木中显示的百分比计算。', 'Set or add any property of the current camera. Percentage properties use the value shown on the block.')
+                    }),
+                block('rotateCW', '将摄像机顺时针旋转 [VAL] 度', 'turn camera clockwise [VAL] degrees',
+                    {VAL: {type: ArgumentType.ANGLE, defaultValue: 15}}, {
+                        tooltip: tr('转动主画面的相机。顺时针增加方向，画面里的景物向反方向转。', 'Turn the main camera. Clockwise increases its direction. The scenery turns the other way.')
+                    }),
+                block('setDirection', '将摄像机方向设为 [VAL]', 'set camera direction to [VAL]',
+                    {VAL: {type: ArgumentType.ANGLE, defaultValue: 90}}, {
+                        tooltip: tr('90 度摆正画面。设置方向会停止当前旋转渐变，保留跟随。', '90 degrees is upright. Stops the rotation tween and keeps following the target.')
+                    }),
+                block('getDirection', '摄像机方向', 'camera direction', {}, {
+                    ...reporter, tooltip: tr('主画面所选相机的方向。初始为 90 度，连续旋转会累计。', 'Direction of the selected main camera. Starts at 90 degrees and counts full turns.')
+                }),
                 block('change', '镜头用 [SECONDS] 秒把 [PROP] 变为 [VALUE]', 'over [SECONDS] secs change camera [PROP] to [VALUE]',
                     {SECONDS: number(0.5), PROP: menu('eased', 'zoom'), VALUE: number(150)}, {compile: undefined}),
                 block('limit', '把镜头限制在 [AREA]', 'keep camera inside [AREA]', {AREA: menu('areas', '_map_')}),
@@ -167,6 +186,7 @@ class GandiCamera {
             viewsHat: {acceptReporters: false, items: 'viewMenu'},
             // 可展开的参数段里，菜单要能放进积木
             rigProps: {...fixed(RIG_PROPS), acceptReporters: true}, viewProps: fixed(VIEW_PROPS),
+            cameraPropertyActions: fixed([['set', '设为', 'to'], ['add', '增加', 'by']]),
             depthProps: {...fixed(DEPTH_PROPS), acceptReporters: true},
             eased: fixed([['zoom', '缩放', 'zoom'], ['rotation', '旋转', 'rotation'], ['offsetX', '横向偏移', 'offset x'], ['offsetY', '竖向偏移', 'offset y'],
                 ['tilt', '俯仰', 'tilt'], ['fov', '视野', 'field of view'], ['blur', '远近虚化', 'depth blur'], ['mist', '远处的雾', 'distance fog'], ['fade', '遮挡时变透', 'fade when blocking']]),
@@ -258,6 +278,44 @@ class GandiCamera {
             rig.ease('x', Cast.toNumber(args.X), seconds);
             rig.ease('y', Cast.toNumber(args.Y), seconds);
         });
+    }
+
+    setPosition (args) {
+        const rig = this.camera.current();
+        rig.targets = [];
+        rig.ease('x', Cast.toNumber(args.X), 0);
+        rig.ease('y', Cast.toNumber(args.Y), 0);
+    }
+
+    cameraProperty (args) {
+        const rig = this.camera.current();
+        const prop = RIG_PROPS.find(([name]) => name === args.PROP);
+        if (!prop) return;
+        const value = Cast.toNumber(args.VALUE);
+        if (args.ACTION !== 'add') {
+            this._setRig(rig, args.PROP, value);
+            return;
+        }
+        const internalDelta = (prop[3] || same)(value);
+        const target = rig[args.PROP] + internalDelta;
+        this._setRig(rig, args.PROP, (prop[4] || same)(target));
+    }
+
+    // G 相机的方向以 90 度为正，顺时针递增。旧 rotation 是画面旋转量，符号相反。
+    // 用相机本身的值，避免同一帧多次转动时读到上一帧的画面。
+    rotateCW (args) {
+        const rig = this.camera.current();
+        const delta = Cast.toNumber(args.VAL);
+        this._setRig(rig, 'rotation', rig.rotation - delta);
+    }
+
+    setDirection (args) {
+        this._setRig(this.camera.current(), 'rotation', 90 - Cast.toNumber(args.VAL));
+    }
+
+    getDirection () {
+        const rig = this.camera.active && this.camera.screens.get(MAIN)?.pick();
+        return rig ? 90 - rig.rotation : 90;
     }
 
     change (args, util) {

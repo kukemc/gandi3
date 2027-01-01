@@ -1,6 +1,7 @@
 import React, {Fragment, useState} from 'react';
 import {engine} from '@/vm/engine';
 import {t, tm} from '@/i18n';
+import {docsLink} from '@/i18n/docs';
 import contributors from './contributors.json';
 
 declare const __BUILD_DATE__: string;
@@ -162,7 +163,7 @@ const AboutPane: React.FC = () => {
 
             <div className="about-links">
                 {LINKS.map(link => (
-                    <a key={link.href} className="about-link" href={link.href} target="_blank" rel="noopener noreferrer">
+                    <a key={link.href} className="about-link" href={docsLink(link.href)} target="_blank" rel="noopener noreferrer">
                         {t(link.name)}
                         <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
                             <path d="M3.5 8.5l5-5M4.5 3.5h4v4" />

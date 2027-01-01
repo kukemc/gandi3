@@ -182,6 +182,19 @@ const ProjectSettings: React.FC<{onClose?: () => void}> = ({onClose}) => {
 
             <div className="settings-group">{t('渲染与限制')}</div>
 
+            <Row label={t('优先使用的渲染器')} hint={t('播放时也会使用此设置。设备不支持时自动切换。')}>
+                <div className="settings-rate">
+                    {(['webgpu', 'webgl'] as const).map(api => (
+                        <button
+                            key={api}
+                            type="button"
+                            aria-pressed={now.rendererPreference === api}
+                            className={`settings-chip${now.rendererPreference === api ? ' is-on' : ''}`}
+                            onClick={() => setProjectSetting('rendererPreference', api)}
+                        >{api === 'webgpu' ? 'WebGPU' : 'WebGL'}</button>
+                    ))}
+                </div>
+            </Row>
             <Row label={t('高清画布')} hint={t('「高级画笔」等扩展的画布按屏幕分辨率绘制')}>
                 <Toggle on={now.hq} onChange={v => setProjectSetting('hq', v)} />
             </Row>

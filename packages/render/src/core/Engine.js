@@ -7,9 +7,10 @@ const RETRIES = 5;
 const RETRY_WAIT = 500;
 
 /** 地址栏加 ?backend=webgl2 只用这一种，排查显卡问题时用。 */
-const preferred = () => {
+const preferred = preference => {
     const asked = globalThis.location && new URLSearchParams(globalThis.location.search).get('backend');
-    return BACKENDS[asked] ? [asked] : Object.keys(BACKENDS);
+    if (Object.hasOwn(BACKENDS, asked)) return [asked];
+    return preference === 'webgl' ? ['webgl2', 'webgpu'] : ['webgpu', 'webgl2'];
 };
 
 /**
@@ -20,12 +21,12 @@ const preferred = () => {
 export class Engine {
     /**
      * @param {HTMLCanvasElement|OffscreenCanvas} canvas 画到哪。
-     * @param {object} [options] {backends: 依次尝试的后端, powerPreference}。
+     * @param {object} [options] {backends: 指定后端顺序, powerPreference, deferBackend: 等待作品偏好}。
      */
     constructor (canvas, options = {}) {
         this.canvas = canvas;
         this.options = options;
-        this.names = options.backends || preferred();
+        this.names = null;
         this.views = [];
         this.backend = null;
         this.images = new Images();
@@ -36,12 +37,74 @@ export class Engine {
         this.retryTimer = null;
         this.connecting = false;
         this.losses = 0;
+        this.onCanvasChanged = () => {};
         this.onGraphics = () => {}; // 'ready' 连上了，'lost' 断开了，'missing' 这台设备用不了
-        this.ready = this._connect();
-        this.ready.catch(error => {
+        // Worker 的画布只能绑定一次，等 VM 读到作品设置再首次申请上下文。
+        this.ready = null;
+        if (!options.deferBackend) this.setPreference('webgpu');
+    }
+
+    setPreference (preference) {
+        const names = this.options.backends || preferred(preference);
+        if (this.preference === names[0] && (this.backend || this.pending)) return;
+        this.preference = names[0];
+        const start = async () => {
+            if (this.closed || this.preference !== names[0]) return;
+            if (this.backend) {
+                if (this.backend.name !== names[0]) await this._switch(names[0]);
+            } else if (!this.lostBackend) {
+                this.names = names;
+                await this._connect();
+            }
+        };
+        this.pending = true;
+        const ready = this.ready ? this.ready.then(start, start) : start();
+        this.ready = ready;
+        ready.then(() => {
+            if (ready === this.ready) this.pending = false;
+        }, error => {
+            if (ready !== this.ready || this.closed) return;
+            this.pending = false;
             console.error(error);
             this.onGraphics('missing');
         });
+    }
+
+    // 同一块画布不能改上下文类型。新设备首帧成功才替换舞台，失败时保留原设备。
+    async _switch (name) {
+        const previous = this.backend;
+        if (!this.canvas.cloneNode) return;
+        const canvas = this.canvas.cloneNode(false);
+        let next;
+        try {
+            next = await BACKENDS[name].create(canvas, this.options);
+            if (!next) return;
+            if (this.closed || this.preference !== name || this.backend !== previous) {
+                next.destroy();
+                return;
+            }
+            // 申请设备期间舞台可能变过尺寸。
+            canvas.width = this.canvas.width;
+            canvas.height = this.canvas.height;
+            this._attach(next);
+        } catch (error) {
+            if (next) {
+                next.destroy();
+                this.backend = previous;
+                this.images.attach(previous);
+                this.invalidate();
+            }
+            console.warn(`渲染后端 ${name} 切换失败`, error);
+            return;
+        }
+        this.names = [name];
+        this.losses = 0;
+        this.canvas = canvas;
+        try {
+            this.onCanvasChanged(canvas);
+        } finally {
+            previous.destroy();
+        }
     }
 
     resize (width, height) {

@@ -109,11 +109,11 @@ const isRecord = value => value !== null && typeof value === 'object' && !Array.
 // ABI 3 的可选字段。旧包仍按原来的配置注释 / 宿主默认值播放。
 // 只收集影响播放的设置，避免把编辑器的配置注释、扩展私有对象带进发布包。
 const playbackOf = runtime => {
-    const {framerate, turbo, interpolation, enhancedBlocks, hq, width, height,
+    const {framerate, turbo, interpolation, enhancedBlocks, rendererPreference, hq, width, height,
         interpolationFolders, runtimeOptions} = runtime._generateAllProjectOptions();
     const {maxClones, fencing, hatsConcurrency} = runtimeOptions;
     return {
-        framerate, turbo, interpolation, enhancedBlocks, hq, width, height,
+        framerate, turbo, interpolation, enhancedBlocks, rendererPreference, hq, width, height,
         interpolationFolders: {...interpolationFolders},
         runtimeOptions: {
             maxClones: maxClones === Infinity ? 'unlimited' : maxClones,

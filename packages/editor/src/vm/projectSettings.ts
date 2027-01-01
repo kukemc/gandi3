@@ -16,6 +16,7 @@ import {setEnhancedBlocksSource} from '@/blocks/enhancedBlocks';
  */
 
 export interface ProjectSettings {
+    rendererPreference: 'webgpu' | 'webgl';
     /** 每秒跑多少帧。新作品 60；从原版 Scratch / Gandi 2 导入的作品保持 30。 */
     framerate: number;
     /** 每个场景最多几个克隆体。Infinity = 不限。 */
@@ -53,6 +54,7 @@ export const readProjectSettings = (): ProjectSettings => {
     const runtime = vm().runtime;
     const options = runtime.runtimeOptions || {};
     return {
+        rendererPreference: runtime.rendererPreference === 'webgl' ? 'webgl' : 'webgpu',
         framerate: runtime.frameLoop?.framerate ?? 30,
         maxClones: typeof options.maxClones === 'number' ? options.maxClones : 300,
         turbo: Boolean(runtime.turboMode),
@@ -107,6 +109,9 @@ const EVENTS = [
 export const setProjectSetting = <K extends keyof ProjectSettings>(key: K, value: ProjectSettings[K]): void => {
     const machine = vm();
     switch (key) {
+    case 'rendererPreference':
+        machine.runtime.setRendererPreference(value);
+        break;
     case 'framerate':
         // 0 = 不限：跟着屏幕刷新率跑，见 scratch-vm tw-frame-loop
         machine.setFramerate(Number(value) === 0 ? 0 : Math.max(1, Math.min(250, Number(value) || 30)));

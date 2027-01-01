@@ -20,6 +20,9 @@ import type {MountEditorOptions, MountedEditor} from './types';
 export type {GandiClientBridge} from '@/client/mode';
 export type {MountEditorOptions, MountedEditor} from './types';
 
+export const supportsHostRooms = true;
+export const supportsTeamUpgrade = true;
+
 /**
  * 把编辑器挂进 el（宿主负责给它尺寸，编辑器铺满它）。一个文档只能挂一次；
  * 要换作品走 host.onProjectReceived，要卸掉就整页刷新。

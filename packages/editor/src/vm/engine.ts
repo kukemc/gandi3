@@ -317,7 +317,7 @@ class Engine {
         this.ensureRenderer();
     }
 
-    /** 画布和渲染器，建一次。没有文档（测试环境）就算了，挂载时再试。 */
+    /** 渲染器建一次，切换图形接口时只换画布。测试环境没有文档时等到挂载再试。 */
     private ensureRenderer(): void {
         if (this.canvas || typeof document === 'undefined') {
             return;
@@ -329,7 +329,18 @@ class Engine {
         this.canvasParking = document.createElement('div');
         this.canvasParking.className = 'stage-parking';
         this.canvasParking.appendChild(this.canvas);
-        this.renderer = new Renderer(this.canvas);
+        this.renderer = Renderer.forProject(this.canvas);
+        this.renderer.on('CanvasChanged', (canvas: HTMLCanvasElement) => {
+            this.canvas = canvas;
+            const parent = canvas.parentElement;
+            if (parent && parent !== this.canvasParking && this.dragCanvas) {
+                this.detachInput?.();
+                this.detachInput = attachStageInput(canvas, this.dragCanvas);
+                this.mountStage(parent);
+            } else {
+                this.redraw();
+            }
+        });
         this.renderer.setLayerGroupOrdering(['background', 'video', 'pen', 'sprite']);
         // 没有 ImageDecoder 的浏览器里，舞台上的 GIF 造型用帧编辑同一个解码器解开（见渲染器的 MediaSkin）
         const decoders = (this.renderer as unknown as {mediaDecoders?: {gif: unknown}}).mediaDecoders;
@@ -339,7 +350,7 @@ class Engine {
         this.vm.attachRenderer(this.renderer);
         // 显卡断开由渲染器自己恢复；几秒没回来，舞台面板会说一声
         this.renderer.on('Graphics', (state: GraphicsState) => this.setGraphics(state));
-        this.skipDrawWhenOffScreen(this.renderer, this.canvas);
+        this.skipDrawWhenOffScreen(this.renderer);
         /*
          * 渲染器刚出生，只知道 480x360。
          *
@@ -368,7 +379,7 @@ class Engine {
      * that no longer exists.  The stage goes blank, and editing a costume
      * fails inside the renderer.
      *
-     * So the canvas is created once and moved between containers.
+     * Move the current canvas between containers. Only a backend change replaces it.
      */
     mountStage(container: HTMLElement): void {
         this.ensureRenderer();
@@ -427,14 +438,13 @@ class Engine {
      * 留了 `drawOffScreen` 这个口子。
      *
      * @param renderer 刚建好的渲染器
-     * @param canvas 它绑着的那张画布
      */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    private skipDrawWhenOffScreen(renderer: any, canvas: HTMLCanvasElement): void {
+    private skipDrawWhenOffScreen(renderer: any): void {
         const draw = renderer.draw.bind(renderer);
         renderer.draw = (): void => {
             // isConnected 是节点上的一个标志位，比 document.contains 便宜。
-            if (!this.drawOffScreen && !this.stagePreviews && !canvas.isConnected) {
+            if (!this.drawOffScreen && !this.stagePreviews && !this.canvas?.isConnected) {
                 return;
             }
             draw();

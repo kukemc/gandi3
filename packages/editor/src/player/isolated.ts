@@ -106,7 +106,7 @@ const workerSession = (
                 emit('ready', {width: message.width, height: message.height});
                 break;
             case 'progress':
-                emit('progress', {loaded: message.loaded, total: message.total});
+                emit('progress', {loaded: message.loaded, total: message.total, mediaBytes: message.mediaBytes});
                 break;
             case 'state':
                 paused = message.paused;

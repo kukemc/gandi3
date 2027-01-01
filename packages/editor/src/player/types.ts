@@ -16,7 +16,7 @@ export type PlayerEvent =
     | 'error';
 
 export interface ReleaseEvents {
-    progress: {loaded: number; total: number};
+    progress: {loaded: number; total: number; mediaBytes?: number};
     ready: {width: number; height: number};
     state: 'running' | 'stopped' | 'paused';
     greenFlag: undefined;

@@ -20,7 +20,12 @@ const compile = (thread, sources = null) => {
 
     const procedures = {};
     const target = thread.target;
+    const safeProcedureCache = new WeakMap();
+    const safeProcedureStack = new Set();
     const canRunToCompletion = script => {
+        if (safeProcedureCache.has(script)) return safeProcedureCache.get(script);
+        if (safeProcedureStack.has(script)) return false;
+        safeProcedureStack.add(script);
         let safe = true;
         const visit = value => {
             if (!safe || !value || typeof value !== 'object') return;
@@ -33,13 +38,24 @@ const compile = (thread, sources = null) => {
                 value.kind === 'control.waitUntil' ||
                 value.kind === 'event.broadcastAndWait' ||
                 value.kind === 'procedures.callAsync' ||
-                value.kind === 'procedures.runBranch') {
+                value.kind === 'procedures.runBranch' ||
+                value.kind === 'motion.glide' ||
+                value.kind === 'motion.glideTo') {
                 safe = false;
                 return;
+            }
+            if (value.kind === 'procedures.call') {
+                const callee = ir.procedures[value.variant];
+                if (callee && !canRunToCompletion(callee)) {
+                    safe = false;
+                    return;
+                }
             }
             for (const child of Object.values(value)) visit(child);
         };
         visit(script.stack);
+        safeProcedureStack.delete(script);
+        safeProcedureCache.set(script, safe);
         return safe;
     };
 

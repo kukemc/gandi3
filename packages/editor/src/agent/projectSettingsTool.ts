@@ -8,7 +8,7 @@ import {FileError} from './virtualFiles';
 import type {ProjectSettings} from '@/vm/projectSettings';
 
 export const PROJECT_SETTING_KEYS = ['framerate', 'maxClones', 'turbo', 'compiled', 'hq', 'fencing', 'interpolation',
-    'enhancedBlocks', 'stageWidth', 'stageHeight'] as const;
+    'enhancedBlocks', 'rendererPreference', 'stageWidth', 'stageHeight'] as const;
 export type ProjectSettingKey = typeof PROJECT_SETTING_KEYS[number];
 const BOOLEAN_KEYS: ProjectSettingKey[] = ['turbo', 'compiled', 'hq', 'fencing', 'interpolation', 'enhancedBlocks'];
 export const MAX_FRAMERATE = 250;
@@ -31,7 +31,10 @@ export const parseSettingsPatch = (args: Record<string, unknown>): Partial<ToolS
     for (const [key, value] of Object.entries(args)) {
         if (value === undefined) continue;
         if (!(PROJECT_SETTING_KEYS as readonly string[]).includes(key)) throw invalid(key, 'unknown project setting');
-        if (key === 'framerate') {
+        if (key === 'rendererPreference') {
+            if (value !== 'webgpu' && value !== 'webgl') throw invalid(key, 'must be webgpu or webgl');
+            patch.rendererPreference = value;
+        } else if (key === 'framerate') {
             if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > MAX_FRAMERATE)
                 throw invalid(key, `must be a whole number from 0 (display refresh) to ${MAX_FRAMERATE}`);
             patch.framerate = value as number;

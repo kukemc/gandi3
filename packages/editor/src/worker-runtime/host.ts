@@ -55,13 +55,14 @@ export const bootRuntime = async ({canvas, bytes, emit, afterStep}: BootOptions)
     vm.attachStorage(storage);
     vm.attachV2BitmapAdapter(new svgRenderer.BitmapAdapter());
 
-    const renderer: Any = new Renderer(canvas);
+    const renderer: Any = Renderer.forProject(canvas);
     renderer.setLayerGroupOrdering(['background', 'video', 'pen', 'sprite']);
     vm.attachRenderer(renderer);
     renderer.setStageSize(-240, 240, -180, 180);
     renderer.resize(480, 360);
 
     await vm.loadProject(bytes);
+    await renderer.engine.ready;
     // sb3 里的 gandi.configs.framerate 不归 VM 读（编辑器 Engine 读），这里直接定 60
     vm.setFramerate(60);
     vm.start();

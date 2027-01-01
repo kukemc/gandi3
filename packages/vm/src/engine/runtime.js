@@ -999,6 +999,7 @@ class Runtime extends EventEmitter {
          * @type {boolean}
          */
         this.enhancedBlocks = false;
+        this.rendererPreference = 'webgpu';
 
         this._defaultStoredSettings = this._generateAllProjectOptions();
 
@@ -2889,6 +2890,7 @@ class Runtime extends EventEmitter {
     attachRenderer (renderer) {
         this.renderer = renderer;
         this.renderer.setLayerGroupOrdering(StageLayering.LAYER_GROUPS);
+        if (this.getTargetForStage()) renderer.setRendererPreference?.(this.rendererPreference);
         this.renderer.offscreenTouching = !this.runtimeOptions.fencing;
         // 场景脚本建的 drawable 要记到场景名下，切走时才藏得掉（扩展画布，反馈 #616）
         if (this.scenes) this.scenes.drawables.attach(renderer);
@@ -5179,7 +5181,17 @@ class Runtime extends EventEmitter {
         return null;
     }
 
+    setRendererPreference (preference) {
+        // 保存作者的选择，设备回退不能改写作品。
+        this.rendererPreference = preference === 'webgl' ? 'webgl' : 'webgpu';
+        this.renderer?.setRendererPreference?.(this.rendererPreference);
+    }
+
     parseProjectOptions () {
+        this._applyProjectOptions(this._readProjectOptions() || {});
+    }
+
+    _readProjectOptions () {
         const comment = this.findProjectOptionsComment();
         if (!comment) return;
         const lineWithMagic = comment.text.split('\n').find(i => i.endsWith(COMMENT_CONFIG_MAGIC));
@@ -5199,7 +5211,7 @@ class Runtime extends EventEmitter {
             log.warn('Config comment has invalid JSON', e);
             return;
         }
-        this._applyProjectOptions(parsed);
+        return parsed;
     }
 
     // 清掉注释的发布包直接提供生效值。不能从 JSON 的 null 猜测克隆数是否无限。
@@ -5218,6 +5230,7 @@ class Runtime extends EventEmitter {
     }
 
     _applyProjectOptions (parsed) {
+        this.setRendererPreference(parsed.rendererPreference);
         if (typeof parsed.framerate === 'number') {
             this.setFramerate(parsed.framerate);
         }
@@ -5267,6 +5280,7 @@ class Runtime extends EventEmitter {
             runtimeOptions: this.runtimeOptions,
             interpolation: this.interpolationEnabled,
             enhancedBlocks: this.enhancedBlocks,
+            rendererPreference: this.rendererPreference,
             turbo: this.turboMode,
             hq: this.renderer ? Boolean(this.renderer.useHighQualityRender) : Boolean(this._headlessHq),
             compiled: Boolean(this.compilerOptions && this.compilerOptions.enabled),

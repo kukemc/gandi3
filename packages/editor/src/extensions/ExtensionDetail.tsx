@@ -5,6 +5,7 @@ import {loadPreview, previewPlan, type PreviewData} from './preview';
 import {useSettings} from '@/settings';
 import {useThemeRevision} from '@/theme';
 import {t} from '@/i18n';
+import {docsLink} from '@/i18n/docs';
 import docIcon from '@/ui/icons/doc.svg';
 import './detail.css';
 
@@ -197,7 +198,7 @@ const ExtensionDetail: React.FC<ExtensionDetailProps> = ({
                         </div>
                     ) : null}
                     {docHref ? (
-                        <a className="extdet-doc" href={docHref} target="_blank" rel="noopener noreferrer">
+                        <a className="extdet-doc" href={docsLink(docHref)} target="_blank" rel="noopener noreferrer">
                             <img src={docIcon} alt="" />
                             {t('说明文档')}
                         </a>

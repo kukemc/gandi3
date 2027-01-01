@@ -42,6 +42,10 @@ const server = await preview({
         name: 'test-catalog',
         configurePreviewServer({middlewares}) {
             middlewares.use((req, res, next) => {
+                if (req.url === '/host.html') {
+                    res.setHeader('Content-Type', 'text/html');
+                    return res.end('<!doctype html><body></body>');
+                }
                 if (req.url === '/release-extensions.json') return res.end(JSON.stringify(catalog));
                 if (req.url === '/release-extensions/static/js/main.js') return res.end(tamper ? entry + ' ' : entry);
                 if (req.url === '/replacement.js') externalLoads++;
@@ -62,15 +66,16 @@ try {
     page.on('workercreated', worker => {
         if (worker.url().startsWith(`http://127.0.0.1:${port}/`)) dedicated++;
     });
-    await page.goto(`http://127.0.0.1:${port}/gandi3-player.js`);
+    // 浏览器可能直接下载 .js，使用同源空白页面挂载播放器。
+    await page.goto(`http://127.0.0.1:${port}/host.html`);
     const fixtures = await Promise.all(['flying-bird-mcp', 'flying-bird-pixel-music'].map(name =>
         readFile(new URL(`../../examples/${name}.sb3`, import.meta.url), 'base64')));
     const result = await page.evaluate(async files => {
-        const {mountReleasePlayer} = await import('/gandi3-player.js');
+        const {mountPlayer} = await import('/gandi3-player.js');
         const el = document.createElement('div');
         el.style.cssText = 'width:480px;height:360px';
         document.body.replaceChildren(el);
-        const player = await mountReleasePlayer(el);
+        const player = await mountPlayer(el);
         const {controls} = player;
         const waitFor = (event, value) => new Promise((resolve, reject) => {
             const timeout = setTimeout(() => reject(new Error('Missing ' + event)), 5000);
@@ -115,11 +120,11 @@ try {
     assert.ok(result.pictures.every(colors => colors > 10), 'SVG and bitmap stages should both contain artwork');
     assert.equal(result.stale, null);
     const exercise = async () => {
-        const {mountReleasePlayer} = await import('/gandi3-player.js');
+        const {mountPlayer} = await import('/gandi3-player.js');
         const calls = [];
         let done;
         const saved = new Promise(resolve => { done = resolve; });
-        const player = await mountReleasePlayer(document.body.firstElementChild, {
+        const player = await mountPlayer(document.body.firstElementChild, {
             extensionApi: {
                 getProjectUUID: () => 'current',
                 getUserInfo: async () => ({userId: 'player', userName: 'test', secret: 'private'}),

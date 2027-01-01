@@ -688,7 +688,7 @@ const teardown = (): void => {
 /**
  * 进入房间。房间还没有文档时（刚建、所有者第一次进），把**当前作品**播种进去。
  */
-export const joinRoom = async (roomId: string): Promise<void> => {
+export const joinRoom = async (roomId: string, expectedGeneration?: number): Promise<void> => {
     teardown();
     const epoch = sessionEpoch;
     const checkSession = (): void => {
@@ -712,6 +712,9 @@ export const joinRoom = async (roomId: string): Promise<void> => {
         const info = await api.room(roomId);
         checkSession();
         let generation = info.room.generation;
+        if (expectedGeneration !== undefined && generation !== expectedGeneration) {
+            throw new Error(t('作品已被整体替换（导入或回退），请重新进入'));
+        }
         set({roomName: info.room.name, perms: info.perms});
         applyReadOnly(info.perms);
         installAssetStore();

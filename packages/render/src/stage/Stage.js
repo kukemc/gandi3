@@ -50,6 +50,14 @@ export class Stage extends EventEmitter {
             Boolean((typeof navigator !== 'undefined' && navigator.gpu) || new OffscreenCanvas(1, 1).getContext('webgl2'));
     }
 
+    static forProject (canvas) {
+        return new Stage(canvas, -240, 240, -180, 180, {deferBackend: true});
+    }
+
+    setRendererPreference (preference) {
+        this.engine.setPreference(preference);
+    }
+
     constructor (canvas, xLeft = -240, xRight = 240, yBottom = -180, yTop = 180, options = {}) {
         super();
         this.setMaxListeners(0);
@@ -58,6 +66,12 @@ export class Stage extends EventEmitter {
         this.paced = 0;
         this.strained = 0; // 连着几次吃力
         this.engine = new Engine(canvas, options);
+        this.engine.onCanvasChanged = next => {
+            this.canvas.replaceWith?.(next);
+            this.canvas = next;
+            this.dirty = true;
+            this.emit('CanvasChanged', next);
+        };
         this.engine.onGraphics = state => {
             if (state === 'ready' && this.wantedDetail !== null) this.engine.backend.tier = this.wantedDetail;
             this.emit('Graphics', state);

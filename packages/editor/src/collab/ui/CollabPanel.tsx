@@ -272,11 +272,7 @@ const HostEntry: React.FC<{host: HostCollaboration; onOpen: (id: string) => void
     }, [host]);
     useEffect(() => {
         refresh();
-        // 宿主换了账号：手里那份协作会话是旧账号的，丢掉，下次开启时用新账号重换。
-        return host.onAccountChanged?.(() => {
-            if (!getCollabState().room) signOut();
-            refresh();
-        });
+        return host.onAccountChanged?.(refresh);
     }, [host, refresh]);
     const run = async (fn: () => Promise<void>): Promise<void> => {
         setBusy(true);
@@ -290,10 +286,28 @@ const HostEntry: React.FC<{host: HostCollaboration; onOpen: (id: string) => void
         }
     };
     const start = (): Promise<void> => run(async () => {
+        if (host.invitation) {
+            adoptSession(await host.session());
+            const revision = authRevision();
+            const roomId = await api.acceptInvite(host.invitation);
+            if (revision !== authRevision()) throw new Error(t('连接已断开'));
+            await joinRoom(roomId);
+            onOpen(roomId);
+            return;
+        }
         if (!window.confirm(t('开启协作将上传作品和素材，建议保留本地副本。确定开启协作吗？'))) {
             return;
         }
-        if (!signedIn()) adoptSession(await host.session());
+        if (host.resolveRoom) {
+            const bound = await host.resolveRoom(true);
+            if (!bound) throw new Error(t('连接已断开'));
+            adoptSession(bound.session);
+            await joinRoom(bound.roomId);
+            host.onRoomCreated?.(bound.roomId);
+            onOpen(bound.roomId);
+            return;
+        }
+        adoptSession(await host.session());
         let createdRoomId: string | null = null;
         try {
             const room = await api.createRoom(documentTitle());
@@ -332,7 +346,7 @@ const HostEntry: React.FC<{host: HostCollaboration; onOpen: (id: string) => void
             ) : (
                 <>
                     <button type="button" className="collab-btn is-primary collab-start-btn" disabled={busy || !gate}
-                        onClick={() => void start()}>{busy ? t('正在开启…') : t('开启协作')}</button>
+                        onClick={() => void start()}>{busy ? t('正在开启…') : host.invitation ? t('加入协作') : t('开启协作')}</button>
                     <p className="collab-beta-note">{t('当前为测试阶段，协作服务可能不稳定，请妥善保留本地副本。')}</p>
                 </>
             )}
@@ -551,6 +565,7 @@ const Manage: React.FC<{roomId: string}> = ({roomId}) => {
                     return;
                 }
             }
+            await clientBridge()?.collaboration?.beforeRoomClose?.();
             await closeCurrentRoom(roomId);
             await desktopAuth?.onRoomClosed?.(roomId);
             toast.info(
@@ -682,7 +697,7 @@ const Manage: React.FC<{roomId: string}> = ({roomId}) => {
                         const share = formatInviteShare(inv.token, {
                             currentHref: location.href,
                             inviteBase: collabInviteBase(),
-                            queryCollab: new URLSearchParams(location.search).get('collab')
+                            queryCollab: clientBridge()?.collaboration ? null : new URLSearchParams(location.search).get('collab')
                         });
                         return (
                             <div className="collab-item" key={inv.token}>
@@ -717,10 +732,12 @@ const Manage: React.FC<{roomId: string}> = ({roomId}) => {
                             >{t('生成「{name}」邀请链接', {name: g.name})}</button>
                         ))}
                     </div>
-                    <p className="collab-hint">{t('协作者可在项目列表点击「加入协作」粘贴链接，或复制链接后切回项目列表自动加入。')}</p>
+                    {!clientBridge()?.collaboration ? (
+                        <p className="collab-hint">{t('协作者可在项目列表点击「加入协作」粘贴链接，或复制链接后切回项目列表自动加入。')}</p>
+                    ) : null}
                 </div>
             ) : null}
-            {info.isOwner ? (
+            {info.isOwner && !clientBridge()?.collaboration?.invitation && !clientBridge()?.collaboration?.managedTeam ? (
                 <button type="button" className="collab-btn is-danger" disabled={closing} onClick={() => void closeCollaboration()}>
                     {closing ? t('正在拉取到本地并关闭…') : t('关闭协作并移除云端作品')}
                 </button>

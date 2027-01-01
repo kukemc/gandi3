@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {t, tm} from '@/i18n';
+import {docsLink} from '@/i18n/docs';
 import {clientBridge, type HostDesktopCliShimStatus} from '@/client/mode';
 import {takeSettingsAnchor} from '@/ui/openSettings';
 import {setSetting, useSettings} from '@/settings';
@@ -101,7 +102,7 @@ const LocalMcpSettings: React.FC<{focus: boolean}> = ({focus}) => {
                                 <Command text="gandi up" />
                                 <span>
                                     {t('运行后桌面端会自动弹窗询问是否连接，也可直接点击右侧「连接 CLI」。')}
-                                    {' '}<a href={DOCS} target="_blank" rel="noopener noreferrer">{t('说明')}</a>
+                                    {' '}<a href={docsLink(DOCS)} target="_blank" rel="noopener noreferrer">{t('说明')}</a>
                                 </span>
                                 {shim && !shim.nodeAvailable ? (
                                     <span className="local-mcp-error">{t('未检测到 Node.js 20+，请在系统安装 Node.js 后使用 gandi 命令。')}</span>
@@ -118,7 +119,7 @@ const LocalMcpSettings: React.FC<{focus: boolean}> = ({focus}) => {
                                 <Command text="gandi up" />
                                 <span>
                                     {t('3. 点击「连接 CLI」，在弹出的窗口里确认授权。')}
-                                    {' '}<a href={DOCS} target="_blank" rel="noopener noreferrer">{t('说明')}</a>
+                                    {' '}<a href={docsLink(DOCS)} target="_blank" rel="noopener noreferrer">{t('说明')}</a>
                                 </span>
                             </span>
                         )

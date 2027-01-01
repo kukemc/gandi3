@@ -130,6 +130,7 @@ export const collabConfigured = (): boolean =>
 
 /** 当前生效的协作服务基地址（末尾无斜杠）。生产环境严格来自宿主或构建变量 VITE_COLLAB_URL。 */
 export const collabBase = (): string => {
+    if (clientBridge()?.collaboration) return normalizeCollabUrl(clientBridge()?.collabUrl) || envCollabUrl();
     if (import.meta.env.DEV) {
         const fromQuery = normalizeCollabUrl(new URLSearchParams(location.search).get('collab'));
         if (fromQuery) return fromQuery;
@@ -169,6 +170,7 @@ const isHostManagedAuth = (): boolean =>
     Boolean(clientBridge()?.collaboration || clientBridge()?.desktopCollabAuth);
 
 const loadSessionForCurrentBase = (): StoredSession | null => {
+    if (clientBridge()?.collaboration) return null;
     if (!isHostManagedAuth()) {
         const saved = readStoredSessions()[collabBase()];
         if (saved?.token && saved?.profile?.uid) {
@@ -281,7 +283,8 @@ const request = async <T>(
             if (typeof parsed?.code === 'string') code = parsed.code;
             if (typeof parsed?.limit === 'number') limit = parsed.limit;
         }
-        if (res.status === 401 && opts.authToken === undefined && path !== '/api/session' && !path.startsWith('/api/auth/handoff')) {
+        if (res.status === 401 && effectiveToken === token && opts.authToken === undefined &&
+            path !== '/api/session' && !path.startsWith('/api/auth/handoff')) {
             signOut();
             void clientBridge()?.desktopCollabAuth?.clearSession?.();
         }
@@ -507,8 +510,10 @@ export const adoptSession = (session: {token: string; profile: Profile}): Profil
         name: String(session.profile.name || session.profile.uid),
         avatar: String(session.profile.avatar || '')
     };
-    sessionStorage.setItem(TOKEN_KEY, token);
-    sessionStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    if (!clientBridge()?.collaboration) {
+        sessionStorage.setItem(TOKEN_KEY, token);
+        sessionStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    }
     if (!isHostManagedAuth()) {
         const all = readStoredSessions();
         all[collabBase()] = {token, profile};
@@ -521,8 +526,10 @@ export const adoptSession = (session: {token: string; profile: Profile}): Profil
 export const signOut = (): void => {
     token = null;
     profile = null;
-    sessionStorage.removeItem(TOKEN_KEY);
-    sessionStorage.removeItem(PROFILE_KEY);
+    if (!clientBridge()?.collaboration) {
+        sessionStorage.removeItem(TOKEN_KEY);
+        sessionStorage.removeItem(PROFILE_KEY);
+    }
     if (!isHostManagedAuth()) {
         const all = readStoredSessions();
         if (Object.prototype.hasOwnProperty.call(all, collabBase())) {

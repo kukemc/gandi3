@@ -65,9 +65,9 @@ const boot = async ({canvas, data, port, assetHost, trusted}: Boot, send: Send):
     if (typeof self.requestAnimationFrame !== 'function') throw new Unsupported('Worker frame scheduling unavailable');
     let renderer;
     try {
-        renderer = new Renderer(canvas);
+        renderer = Renderer.forProject(canvas);
     } catch (error) {
-        if (!Renderer.isSupported(canvas)) throw new Unsupported('Worker WebGL unavailable');
+        if (!Renderer.isSupported(canvas)) throw new Unsupported('Worker graphics unavailable');
         throw error;
     }
     renderer.setLayerGroupOrdering(['background', 'video', 'pen', 'sprite']);
@@ -208,8 +208,20 @@ const boot = async ({canvas, data, port, assetHost, trusted}: Boot, send: Send):
         }
     };
     port.onmessage = event => receive(event.data);
+    // 按条目累计素材字节。只把计数交给宿主，原始素材留在 Worker。
+    const seen = new WeakSet<object>();
+    let mediaBytes = 0;
+    runtime.prependListener('LOAD_ASSETS_PROGRESS', (entry?: {
+        asset?: {assetType?: {contentType?: string}; data?: Uint8Array}
+    }) => {
+        const asset = entry?.asset;
+        if (!entry || !asset?.data?.byteLength || seen.has(entry) ||
+            !/^(image|audio)\//.test(asset.assetType?.contentType ?? '')) return;
+        seen.add(entry);
+        mediaBytes += asset.data.byteLength;
+    });
     vm.on('LOAD_ASSETS_PROGRESS', ({loaded, total}: {loaded: number; total: number}) => {
-        if (total > 0) send({type: 'progress', loaded, total});
+        if (total > 0) send({type: 'progress', loaded, total, mediaBytes});
     });
     const verified = await checkRelease(data, trusted, vm, new AbortController().signal);
     await vm.loadProject(verified.data, (json: unknown) => {
@@ -217,6 +229,11 @@ const boot = async ({canvas, data, port, assetHost, trusted}: Boot, send: Send):
         checkFeatures(json);
     }, {prepareExtensions: installReleaseExtensions(vm, canvas, send)});
     delete runtime.trustCompiledPrograms;
+    try {
+        await renderer.engine.ready;
+    } catch {
+        throw new Unsupported('Worker graphics unavailable');
+    }
     const size = inferStageSize(runtime);
     if (size) vm.setStageSize(size.width, size.height);
     display = stageDisplay(vm, send);

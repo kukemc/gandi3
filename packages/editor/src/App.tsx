@@ -70,7 +70,8 @@ import FollowOverlay from '@/collab/ui/FollowOverlay';
 import CommentsButton from '@/collab/comments/CommentsButton';
 import {CommentsLayer} from '@/collab/comments/Comments';
 import CollabIcons from '@/collab/comments/CollabIcons';
-import {getCollabState, onCollabState} from '@/collab/session';
+import {getCollabState, joinRoom, leaveRoom, onCollabState} from '@/collab/session';
+import {adoptSession, signOut} from '@/collab/client/api';
 import SettingsDialog from '@/ui/SettingsDialog';
 import {DesktopUpdatePrompt} from '@/ui/DesktopUpdateDialog';
 import VariableDialog from '@/blocks/VariableDialog';
@@ -438,7 +439,7 @@ const App: React.FC = () => {
         };
     }, []);
 
-    const load = async (file: File): Promise<void> => {
+    const load = async (file: File, fromHost = false): Promise<void> => {
         // 打开别的作品会把这一份整个换掉：有没存的改动就先存成一个版本（存不上也照样打开）
         if (dirty.isDirty() && !previewing() && engine.vm.runtime.getTargetForStage()) {
             await saveRestorePoint('risky', i18nT('打开「{name}」之前', {name: file.name.replace(/\.sb3$/i, '')}))
@@ -450,7 +451,7 @@ const App: React.FC = () => {
                 // 装载本身会发 PROJECT_CHANGED，装完的这一份才是未改动的基线。
                 dirty.reset();
                 setTitle(file.name.replace(/\.sb3$/i, ''));
-                hostLoad.done();
+                if (!fromHost) hostLoad.done();
             })
             .catch((err: Error) => {
                 const message = String(err?.message ?? err);
@@ -511,17 +512,30 @@ const App: React.FC = () => {
 
     const loadRef = useRef(load);
     loadRef.current = load;
+    useEffect(() => clientBridge()?.collaboration?.onAccountChanged?.(() => {
+        if (getCollabState().room) leaveRoom();
+        signOut();
+    }), []);
     useEffect(() => {
         let active = true;
-        const unsubscribe = onClientProjectImport(file => {
+        const open = async (file?: File): Promise<void> => {
             // 马上就要被导入的作品盖掉，不必先预装扩展
             boot ??= engine.loadEmpty({preinstall: false});
-            return boot.then(() => {
+            return boot.then(async () => {
                 if (!active) throw new Error(i18nT('编辑器已关闭'));
-                return loadRef.current(file);
+                if (file) await loadRef.current(file, true);
+                const bound = await clientBridge()?.collaboration?.resolveRoom?.(false);
+                if (!active) throw new Error(i18nT('编辑器已关闭'));
+                if (bound) {
+                    adoptSession(bound.session);
+                    await joinRoom(bound.roomId, bound.expectedGeneration);
+                } else if (!file) throw new Error(i18nT('连接已断开'));
+                hostLoad.done();
             });
-        });
-        return () => { active = false; unsubscribe(); };
+        };
+        const unsubscribe = onClientProjectImport(open);
+        const offRoom = clientBridge()?.collaboration?.onRoomReceived?.(() => open());
+        return () => { active = false; unsubscribe(); offRoom?.(); };
     }, []);
 
     /*

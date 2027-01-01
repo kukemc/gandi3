@@ -10,7 +10,7 @@ const esbuild = Module.createRequire(fromEditor.resolve('vite'))('esbuild');
 
 const load = (names, resolveDir = CORE) => {
     const {outputFiles} = esbuild.buildSync({
-        stdin: {contents: names.map(name => `export * as ${name} from './${name}.js';`).join('\n'), resolveDir},
+        stdin: {contents: names.map(name => `export * as ${path.basename(name)} from './${name}.js';`).join('\n'), resolveDir},
         // SVG 字体依赖浏览器的 base64-loader，这组测试不加载造型。
         packages: 'external',
         bundle: true, write: false, format: 'cjs', platform: 'node'
@@ -22,6 +22,52 @@ const load = (names, resolveDir = CORE) => {
     return built.exports;
 };
 const {Order, World, Camera, Images, Lighting, silhouette, walls, glsl, Query, Ink, Paper} = load(['Order', 'World', 'Camera', 'Images', 'Lighting', 'silhouette', 'walls', 'glsl', 'Query', 'Ink', 'Paper']);
+
+test('作品优先级决定首次连接，切换失败保留原画面，最后一次选择生效', async t => {
+    const {Engine: {Engine}, WebGPUBackend: {WebGPUBackend}, WebGL2Backend: {WebGL2Backend}} =
+        load(['Engine', '../backend/webgpu/WebGPUBackend', '../backend/webgl2/WebGL2Backend']);
+    const calls = [];
+    let unavailable = '';
+    const make = name => async () => {
+        calls.push(name);
+        if (unavailable === name) return null;
+        return {
+            name, lost: new Promise(() => {}), reservePages () {}, draw () {},
+            destroy () { this.destroyed = true; }
+        };
+    };
+    WebGPUBackend.create = make('webgpu');
+    WebGL2Backend.create = make('webgl2');
+    const canvas = {width: 32, height: 24, cloneNode () { return {...this}; }};
+    const engine = new Engine(canvas, {deferBackend: true});
+    t.same(calls, []);
+    engine.setPreference('webgl');
+    await engine.ready;
+    t.same(calls, ['webgl2']);
+    const first = engine.backend;
+    unavailable = 'webgpu';
+    engine.setPreference('webgpu');
+    await engine.ready;
+    t.equal(engine.backend, first);
+    t.equal(engine.canvas, canvas);
+    unavailable = '';
+    engine.setPreference('webgl');
+    engine.setPreference('webgpu');
+    await engine.ready;
+    t.equal(engine.backend.name, 'webgpu');
+    t.ok(first.destroyed);
+    t.not(engine.canvas, canvas);
+    engine.destroy();
+    for (const preference of ['webgpu', 'webgl']) {
+        unavailable = preference === 'webgpu' ? 'webgpu' : 'webgl2';
+        const fallback = new Engine(canvas, {deferBackend: true});
+        fallback.setPreference(preference);
+        await fallback.ready;
+        t.not(fallback.backend.name, unavailable);
+        t.same(calls.slice(-2), [unavailable, fallback.backend.name]);
+        fallback.destroy();
+    }
+});
 
 test('角色特效停止时只枚举仍存在的角色，空位可以复用', t => {
     const {Stage} = load(['Stage'], path.resolve(CORE, '../stage')).Stage;

@@ -13,6 +13,7 @@ import {hasMarketplace} from './marketplace';
 import {extensionDocsURL} from '@/config/site';
 import './library.css';
 import {t as i18nT, tm} from '@/i18n';
+import {docsLink} from '@/i18n/docs';
 
 /**
  * The extension library.
@@ -559,7 +560,7 @@ const ExtensionLibrary: React.FC<{onClose: () => void}> = ({onClose}) => {
                         <span className="extlib-heading-count">{entries.length}</span>
                     </h1>
                     {DOCS ? (
-                        <a className="extlib-docs" href={DOCS} target="_blank" rel="noopener noreferrer">
+                        <a className="extlib-docs" href={docsLink(DOCS)} target="_blank" rel="noopener noreferrer">
                             {i18nT('文档中心')}
                             <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
                                 <path
@@ -741,7 +742,7 @@ const ExtensionLibrary: React.FC<{onClose: () => void}> = ({onClose}) => {
                                             {entry.docURL || entry.helpLink ? (
                                                 <a
                                                     className="extlib-doc"
-                                                    href={entry.docURL || entry.helpLink}
+                                                    href={docsLink(entry.docURL || entry.helpLink || '')}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
                                                     title={i18nT('说明文档')}

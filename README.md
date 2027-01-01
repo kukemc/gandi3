@@ -8,7 +8,7 @@
 <br>
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white) ![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black) ![Vite](https://img.shields.io/badge/Vite-5-646CFF?style=flat-square&logo=vite&logoColor=white) ![WebGPU](https://img.shields.io/badge/WebGPU-in--house_renderer-005A9C?style=flat-square&logo=webgpu&logoColor=white) ![pnpm](https://img.shields.io/badge/pnpm-workspace-F69220?style=flat-square&logo=pnpm&logoColor=white)
 
-**[Launch Editor](https://gandi.kuke.ink/editor/)** · **[Documentation](https://gandi.kuke.ink/docs/)** · [Trailer](https://www.bilibili.com/video/BV1XvyTzqEdG) · [Website](https://gandi.kuke.ink) · [Contributing](CONTRIBUTING.md) · [Changelog](packages/editor/docs/CHANGELOG.md)
+**[Launch Editor](https://gandi.kuke.ink/editor/)** · **[Documentation](https://gandi.kuke.ink/docs/en/)** · [Trailer](https://www.bilibili.com/video/BV1XvyTzqEdG) · [Website](https://gandi.kuke.ink) · [Contributing](CONTRIBUTING.md) · [Changelog](https://gandi.kuke.ink/docs/en/changelog)
 
 <sub>[Workspace](#design-language-multi-window-and-custom-layouts) · [2D Engine](#built-in-2d-game-engine) · [Themes & Plugins](#custom-themes-plugins-and-extensions) · [Art & Audio](#built-in-art-and-audio-tools) · [Debugger](#debug-workbench-and-diagnostics) · [Performance](#compiler-clones-and-runtime-performance) · [Text & AI](#text-syntax-code-mode-and-ai-workflows) · [Getting Started](#getting-started) · [Star History](#star-history)</sub>
 
@@ -171,7 +171,7 @@ gandi up          # connect to the editor open in your browser
 - **Expressive Blocks:** Expandable-argument blocks (`➕` / `➖`) and enhanced custom blocks supporting C shapes, return values, custom colors, and async execution.
 - **Bilingual & Touch-Ready:** Native English and Simplified Chinese interface with full tablet touch support.
 
-**[Browse the full feature documentation →](https://gandi.kuke.ink/docs/)**
+**[Browse the full feature documentation →](https://gandi.kuke.ink/docs/en/)**
 
 ## Getting Started
 

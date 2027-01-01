@@ -246,8 +246,10 @@ const stateVm = {runtime: {frameCounter: 0, threads: [], targets: [stage, hero, 
     assert.equal(changed.before.framerate, 30);
     assert.equal(changed.settings.framerate, 60);
     assert.equal(changed.settings.maxClones, 'unlimited');
+    assert.deepEqual(m.setProjectSettings(io, {rendererPreference: 'webgl'}).changed, ['rendererPreference']);
+    assert.equal(m.getProjectSettings(io).settings.rendererPreference, 'webgl');
     for (const bad of [{}, {framerate: -1}, {framerate: 251}, {framerate: 30.5}, {framerate: '60'}, {maxClones: -1}, {maxClones: 1e6},
-        {maxClones: 'lots'}, {turbo: 'yes'}, {nonsense: true}]) {
+        {maxClones: 'lots'}, {turbo: 'yes'}, {rendererPreference: 'other'}, {nonsense: true}]) {
         const before = JSON.stringify(store);
         assert.throws(() => m.setProjectSettings(io, bad), error => error.code === 'E_ARGS', JSON.stringify(bad));
         assert.equal(JSON.stringify(store), before, 'invalid requests change nothing: ' + JSON.stringify(bad));

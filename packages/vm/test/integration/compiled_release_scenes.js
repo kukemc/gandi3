@@ -123,6 +123,7 @@ test('发布包去掉积木和注释后保留播放设置和各场景的按键�
     original.setInterpolation(true);
     original.runtime.interpolationFolders = {UI: 'off'};
     original.runtime.setEnhancedBlocks(true);
+    original.runtime.setRendererPreference('webgl');
     original.setRuntimeOptions({maxClones: Infinity, fencing: true, hatsConcurrency: 4});
     original.storeProjectOptions();
     const release = JSON.parse(original.toCompiledJSON());
@@ -136,6 +137,7 @@ test('发布包去掉积木和注释后保留播放设置和各场景的按键�
     t.equal(rt.frameLoop.interpolation, true);
     t.equal(rt.turboMode, true);
     t.equal(rt.enhancedBlocks, true);
+    t.equal(rt.rendererPreference, 'webgl');
     t.same(rt.interpolationFolders, {UI: 'off'});
     t.same([rt.stageWidth, rt.stageHeight], [832, 468]);
     t.same(rt.runtimeOptions, {maxClones: Infinity, fencing: true, hatsConcurrency: 4});
@@ -147,6 +149,7 @@ test('发布包去掉积木和注释后保留播放设置和各场景的按键�
 
     await player.loadProject(JSON.stringify(build()));
     t.equal(rt.frameLoop.framerate, 30, '换普通作品后恢复宿主初始值');
+    t.equal(rt.rendererPreference, 'webgpu', '旧作品默认优先 WebGPU');
     t.notOk(rt.interpolationEnabled);
     t.notOk(rt.turboMode);
     t.notOk(rt._compiledProgramInstalled);

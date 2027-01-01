@@ -72,7 +72,7 @@ canvas.height = 360;
 canvas.style.width = '100%';
 canvas.style.height = '100%';
 document.getElementById('stage')?.appendChild(canvas);
-const renderer: Any = new Renderer(canvas);
+const renderer: Any = Renderer.forProject(canvas);
 renderer.setLayerGroupOrdering(['background', 'video', 'pen', 'sprite']);
 vm.attachRenderer(renderer);
 vm.start();
@@ -111,7 +111,7 @@ const screenshot = async (width: number, height: number, format: 'png' | 'jpeg' 
     off.height = h;
     const ctx = off.getContext('2d');
     if (!ctx) throw Object.assign(new Error('Could not capture the background stage'), {code: 'E_NO_STAGE'});
-    ctx.drawImage(canvas, 0, 0, w, h);
+    ctx.drawImage(renderer.canvas, 0, 0, w, h);
     return {image: off.toDataURL(`image/${format}`, 0.85), width: w, height: h, complete};
 };
 
@@ -133,6 +133,7 @@ const handle = async (request: RunnerRequest): Promise<unknown> => {
         void loadExtensionServices(vm.extensionManager).catch(() => undefined);
         progress('project-load');
         await vm.loadProject(request.sb3);
+        await renderer.engine.ready;
         if (request.addon) {
             const {source, uploaded} = request.addon;
             const instance = uploaded ?

@@ -15,6 +15,7 @@ import type {MountPlayerOptions, ReleasePlayer} from '@/embed/types';
 
 export type {PlayerEvent, ReleaseControls, ReleaseEvents, ReleasePlayer} from './types';
 export type {MountPlayerOptions} from '@/embed/types';
+export {createPlaybackBridge} from './playbackBridge';
 
 let attached = false;
 

@@ -275,6 +275,11 @@ const CollabButton: React.FC = () => {
 
     // 邀请链接
     useEffect(() => {
+        const host = clientBridge()?.collaboration;
+        if (host?.resolveRoom || host?.invitation) {
+            if (host.invitation && !state.room) show();
+            return;
+        }
         const params = new URLSearchParams(location.search);
         const token = params.get('invite');
         if (!token) {

@@ -88,6 +88,20 @@ export interface HostCollaboration {
     signIn: () => Promise<void>;
     /** 用宿主账号换一个协作会话（宿主去问协作服务，编辑器拿不到宿主凭证）。 */
     session: () => Promise<{token: string; profile: {uid: string; name: string; avatar: string}}>;
+    /** 按当前作品查找房间。只有用户确认开启后才传 true，失败时保留绑定供重试。 */
+    resolveRoom?: (create: boolean) => Promise<{
+        roomId: string;
+        expectedGeneration?: number;
+        session: Awaited<ReturnType<HostCollaboration['session']>>;
+    } | null>;
+    /** 已初始化的云端房间可直接打开，不要求宿主先下载一份旧作品。 */
+    onRoomReceived?: (handler: () => Promise<void>) => () => void;
+    /** 由宿主统一管理的团队作品不支持单独删除房间。 */
+    managedTeam?: boolean;
+    /** 宿主专用的邀请页，不装载或写回作者的原作品。 */
+    invitation?: string;
+    /** 关闭协作前先把最近的协作内容存回宿主，失败时保留房间。 */
+    beforeRoomClose?: () => Promise<void>;
     /** 当前作品能不能开启协作；不能时给一句原因和一个宿主动作（比如先切换为在线作品）。 */
     startGate: () => Promise<{ok: true} | {ok: false; reason: string; action?: {label: string}}>;
     /** 执行 startGate 给出的动作。 */

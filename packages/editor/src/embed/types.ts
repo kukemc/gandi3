@@ -62,6 +62,9 @@ export interface MountReleaseOptions extends MountPlayerOptions {
 
 /** gandi3.js 的导出。 */
 export interface EditorModule {
+    /** 当前嵌入包支持按宿主作品找回协作房间。 */
+    supportsHostRooms?: boolean;
+    supportsTeamUpgrade?: boolean;
     /**
      * 把编辑器挂进 el（宿主负责给它尺寸，编辑器铺满它）。一个文档只能挂一次；
      * 要换作品走 host.onProjectReceived，要卸掉就整页刷新。
@@ -71,6 +74,7 @@ export interface EditorModule {
 
 /** gandi3-player.js 的导出。 */
 export interface PlayerModule {
+    createPlaybackBridge: typeof import('../player/playbackBridge').createPlaybackBridge;
     /** 把播放器挂进 el。公开播放器始终在独立 Worker 中运行，页面拿不到 VM 引用。 */
     mountPlayer: (el: HTMLElement, options?: MountPlayerOptions) => Promise<ReleasePlayer>;
 }

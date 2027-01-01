@@ -89,7 +89,7 @@ export type Update =
     | {type: 'keys'; keys: Array<string | number>}
     | {type: 'state'; state: ReleaseEvents['state']; paused: boolean}
     | {type: 'greenFlag' | 'activity'}
-    | {type: 'progress'; loaded: number; total: number}
+    | ({type: 'progress'} & ReleaseEvents['progress'])
     | {type: 'error' | 'unsupported'; message: string}
     | {type: 'svg'; id: number; text: string}
     | {type: 'question'; token: number; question: string | null}

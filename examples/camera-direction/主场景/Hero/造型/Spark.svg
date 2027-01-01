@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="-200 -200 400 400">
+  <circle r="197" fill="#102c3b" stroke="#4a7e87" stroke-width="2"/>
+  <circle r="184" stroke="#89bab4" stroke-dasharray="1.6 8.0342" stroke-width="10" fill="none"/>
+  <circle r="170" fill="#123b48" stroke="#497780"/>
+  <g stroke="#275765" fill="none">
+    <circle r="136"/><circle r="102"/><circle r="68"/><circle r="34"/>
+    <path d="M-118-118L118 118M-118 118L118-118M-137 0H137M0-137V137"/>
+  </g>
+  <g stroke="#81c9b8" fill="#277972" stroke-linejoin="round" stroke-width="2">
+    <path d="M-105 5L-120-16L-110-42L-87-41L-78-71L-55-85L-34-69L-38-42L-62-18L-87-16Z"/>
+    <path d="M39 75L53 28L83 40L108 20L122 50L98 77L71 84L62 108L42 99Z"/>
+    <path d="M92-72L73-60L62-80L85-95Z"/>
+  </g>
+  <path d="M-88-39Q-96 74 0 0T83 60" stroke="#ffd5a4" stroke-width="2" fill="none" stroke-dasharray="4 6"/>
+  <circle cx="-88" cy="-39" r="5" fill="#fce7bf"/><circle cx="83" cy="60" r="6" fill="#ff9169"/>
+  <g text-anchor="middle" font-size="20" font-weight="bold" font-family="Arial" fill="#f8e7bf">
+    <text y="-142" fill="#ff9169">N</text><text y="155">S</text><text x="149" y="7">E</text><text x="-149" y="7">W</text>
+  </g>
+  <path d="M0-124L19 0H-19Z" fill="#ff9268"/><path d="M0-124L19 0H0Z" fill="#f15d47"/>
+  <path d="M0 124L19 0H-19Z" fill="#fff2ce"/><path d="M0 124L19 0H0Z" fill="#90c3be"/>
+  <circle r="17" fill="#102c3b" stroke="#f8e7bf" stroke-width="3"/><circle r="6" fill="#ff9268"/>
+</svg>

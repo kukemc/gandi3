@@ -18,6 +18,8 @@ for (const file of ['empty-comment.sb3', 'no-comment.sb3']) {
         const vm = makeVM();
         vm.loadProject(project).then(() => {
             vm.setFramerate(45);
+            t.equal(vm.runtime.rendererPreference, 'webgpu');
+            vm.runtime.setRendererPreference('webgl');
             vm.setTurboMode(true);
             vm.setInterpolation(true);
             vm.setRuntimeOptions({
@@ -32,6 +34,10 @@ for (const file of ['empty-comment.sb3', 'no-comment.sb3']) {
             newVM.loadProject(vm.toJSON())
                 .then(() => {
                     t.equal(newVM.runtime.framerate, vm.runtime.framerate);
+                    t.equal(newVM.runtime.rendererPreference, 'webgl');
+                    newVM.runtime.setRendererPreference('unknown');
+                    t.equal(newVM.runtime.rendererPreference, 'webgpu');
+                    t.notOk('rendererPreference' in newVM.runtime.generateDifferingProjectOptions());
                     t.equal(newVM.runtime.turboMode, vm.runtime.turboMode);
                     t.same(newVM.runtime.runtimeOptions, vm.runtime.runtimeOptions);
                     t.equal(newVM.runtime.interpolationEnabled, vm.runtime.interpolationEnabled);

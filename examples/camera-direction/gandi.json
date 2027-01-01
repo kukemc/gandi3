@@ -1,0 +1,8 @@
+{
+  "settings": {
+    "stageWidth": 768,
+    "stageHeight": 432,
+    "framerate": 60
+  },
+  "extensions": ["gandiCamera", "gandiUI"]
+}

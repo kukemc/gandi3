@@ -53,6 +53,8 @@ const prefetch = spawnSync(process.execPath, [path.join(here, 'prefetch.test.mjs
 if (prefetch.status) {
     process.exit(prefetch.status);
 }
+const host = spawnSync(process.execPath, [path.join(here, 'host.test.mjs')], {stdio: 'inherit', env});
+if (host.status !== 0) process.exit(host.status ?? 1);
 const provider = spawnSync(process.execPath, [path.join(here, 'provider.test.mjs')], {stdio: 'inherit', env});
 if (provider.status !== 0) process.exit(provider.status ?? 1);
 const r = spawnSync(process.execPath, [path.join(here, 'engine.test.mjs')], {
