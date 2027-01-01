@@ -20471,7 +20471,7 @@
   "正在编辑此场景": [
     "src/scenes/ScenesPanel.tsx:291"
   ],
-  "正在编辑此场景，舞台同时运行该场景": [
+  "正在编辑此场景，舞台同时显示该场景": [
     "src/scenes/ScenesPanel.tsx:290"
   ],
   "正在编辑此场景，请先切换到其他场景": [
@@ -26222,7 +26222,8 @@
     "src/panels/StagePanel.tsx:792"
   ],
   "舞台显示": [
-    "src/engine/OverlayBar.tsx:131"
+    "src/engine/OverlayBar.tsx:131",
+    "src/scenes/SceneSwitcher.tsx:51"
   ],
   "舞台框": [
     "src/bitmap/ui/TopBar.tsx:638",
@@ -26232,17 +26233,17 @@
   "舞台正在其他位置显示，返回此页面后将恢复": [
     "src/tilemap/MapView.tsx:1664"
   ],
-  "舞台正在运行「{name}」": [
+  "舞台正在显示「{name}」": [
     "src/panels/sprites/SpritesPanel.tsx:1311",
     "src/panels/sprites2/SpritesPanel2.tsx:113"
   ],
-  "舞台正在运行「{name}」，当前编辑「{name2}」。点击切换到该场景。": [
+  "舞台正在显示「{name}」，当前编辑「{name2}」。点击切换到该场景。": [
     "src/scenes/SceneSwitcher.tsx:102"
   ],
-  "舞台正在运行「{name}」，编辑器位于其他场景": [
+  "舞台正在显示「{name}」，编辑器位于其他场景": [
     "src/scenes/ScenesPanel.tsx:739"
   ],
-  "舞台正在运行此场景": [
+  "舞台正在显示此场景": [
     "src/scenes/ScenesPanel.tsx:291"
   ],
   "舞台正被其他面板使用": [
@@ -26268,9 +26269,6 @@
   ],
   "舞台边缘碰撞": [
     "src/particles/groups/Move.tsx:285"
-  ],
-  "舞台运行中": [
-    "src/scenes/SceneSwitcher.tsx:51"
   ],
   "舞台随面板形状变化，可见范围随之改变": [
     "src/ui/SettingsDialog.tsx:191"
