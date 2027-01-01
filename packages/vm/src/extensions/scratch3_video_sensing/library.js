@@ -275,7 +275,7 @@ class VideoMotion {
      * @param {Drawable} drawable - touchable and bounded drawable to build motion for
      * @param {MotionState} state - state to store built values to
      */
-    getLocalMotion (drawable, state) {
+    getLocalMotion (drawable, state, area = null) {
         if (!this.curr || !this.prev) {
             state.motionAmount = state.motionDirection = -1;
             // Don't have two frames to analyze yet
@@ -299,10 +299,19 @@ class VideoMotion {
             const boundingRect = drawable.getFastBounds();
             // Transform the bounding box from scratch space to a space from 0,
             // 0 to WIDTH, HEIGHT.
-            const xmin = Math.max(Math.floor(boundingRect.left + (WIDTH / 2)), 1);
-            const xmax = Math.min(Math.floor(boundingRect.right + (WIDTH / 2)), WIDTH - 1);
-            const ymin = Math.max(Math.floor((HEIGHT / 2) - boundingRect.top), 1);
-            const ymax = Math.min(Math.floor((HEIGHT / 2) - boundingRect.bottom), HEIGHT - 1);
+            // The preview is stretched to fill the stage, which may not be the default 480 x 360.
+            const scaled = area && (
+                area.left !== -WIDTH / 2 || area.right !== WIDTH / 2 ||
+                area.bottom !== -HEIGHT / 2 || area.top !== HEIGHT / 2
+            ) && area.right > area.left && area.top > area.bottom;
+            const sx = scaled ? WIDTH / (area.right - area.left) : 1;
+            const sy = scaled ? HEIGHT / (area.top - area.bottom) : 1;
+            const toX = x => (scaled ? (x - area.left) * sx : x + (WIDTH / 2));
+            const toY = y => (scaled ? (area.top - y) * sy : (HEIGHT / 2) - y);
+            const xmin = Math.max(Math.floor(toX(boundingRect.left)), 1);
+            const xmax = Math.min(Math.floor(toX(boundingRect.right)), WIDTH - 1);
+            const ymin = Math.max(Math.floor(toY(boundingRect.top)), 1);
+            const ymax = Math.min(Math.floor(toY(boundingRect.bottom)), HEIGHT - 1);
 
             let A2 = 0;
             let A1B2 = 0;
@@ -320,8 +329,8 @@ class VideoMotion {
                     // HEIGHT and 0 to WIDTH. Transform that into Scratch's
                     // range of HEIGHT / 2 to -HEIGHT / 2 and -WIDTH / 2 to
                     // WIDTH / 2;
-                    position[0] = j - (WIDTH / 2);
-                    position[1] = (HEIGHT / 2) - i;
+                    position[0] = scaled ? area.left + (j / sx) : j - (WIDTH / 2);
+                    position[1] = scaled ? area.top - (i / sy) : (HEIGHT / 2) - i;
                     // Consider only pixels in the drawable that can touch the
                     // edge or other drawables. Empty space in the current skin
                     // is skipped.

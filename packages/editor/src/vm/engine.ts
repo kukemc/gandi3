@@ -15,6 +15,8 @@ import {installOwnEngineBundles} from './engineBundles';
 import {installCompileProfiles} from './compileProfiles';
 import {installDynamicAssetCompat} from './dynamicAssetCompat';
 import {installMouseCursorCompat} from './mouseCursorCompat';
+import {installVideoProvider} from './videoProvider';
+import type {VideoInstallation} from './videoProvider';
 import {LEGACY_FRAMERATE, NEW_PROJECT_FRAMERATE} from './projectSettings';
 import {syncCanvasExtensionsToStage, watchHqForCanvasExtensions} from './canvasExtensionHq';
 import VM from 'scratch-vm';
@@ -169,6 +171,7 @@ class Engine {
      */
     private canvasParking: HTMLElement | null = null;
     /** 抓缩略图的时候临时放行：舞台不在屏幕上也得画得出来。见 skipDrawWhenOffScreen。 */
+    private video: VideoInstallation | null = null;
     private drawOffScreen = false;
     private stagePreviews = 0;
     private previewBuffer: [number, number] | null = null;
@@ -259,6 +262,20 @@ class Engine {
         // Legacy dynamic-asset extensions register later and need this host/path protocol already available.
         installDynamicAssetCompat(this.vm, storage, {assetHost: GANDI_ASSET_HOST});
         installMouseCursorCompat(this.vm);
+        // The VM has no camera access of its own; the browser provider requests it only when video is enabled.
+        if (typeof document !== 'undefined') {
+            let lastCameraError = -Infinity;
+            this.video = installVideoProvider(this.vm, error => {
+                console.warn('Cannot open camera:', error);
+                const now = Date.now();
+                if (now - lastCameraError < 5000) return;
+                lastCameraError = now;
+                const name = (error as {name?: string} | null)?.name;
+                toast.warn(name === 'NotAllowedError' || name === 'SecurityError' ?
+                    i18nT('未获得摄像头权限，请允许访问摄像头后重试') :
+                    i18nT('无法打开摄像头，请检查摄像头是否已连接'));
+            });
+        }
         // The VM refuses to load an asset whose type is not on this list, and
         // it starts out empty.
         this.vm.runtime.gandi.supportedAssetTypes = gandiTypes;
@@ -876,6 +893,7 @@ class Engine {
         this.flagRun++;
         playThemeSound('stop');
         this.vm.stopAll();
+        this.video?.suspend();
     }
 
     /**
@@ -928,7 +946,7 @@ class Engine {
         const w = this.stageWidth || STAGE_WIDTH;
         const h = this.stageHeight || STAGE_HEIGHT;
         const scale = 480 / Math.max(w, h);
-        return this.captureStage(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)), 'png');
+        return this.captureStage(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)), 'png', false, true);
     }
 
     /** 只读舞台镜像。沿用原画布、脚本和时钟；最后一个预览关闭后恢复离屏跳绘。 */
@@ -970,12 +988,15 @@ class Engine {
      *   只合成能同步读到像素的层：没开 preserveDrawingBuffer 的 WebGL 画布在渲染帧之外读到的
      *   可能是空的，这时那一层是空白，而不是报错。要截这种画布用 captureStageNextFrame。
      */
-    captureStage(width: number, height: number, format: 'png' | 'jpeg' = 'jpeg', layers = false): string | null {
+    captureStage(width: number, height: number, format: 'png' | 'jpeg' = 'jpeg', layers = false, hideCamera = false): string | null {
         if (!this.renderer || !this.canvas) {
             return null;
         }
+        const camera = hideCamera ? this.vm.runtime.ioDevices?.video : null;
+        const previousCameraVisibility = camera?._forceTransparentPreview;
         this.drawOffScreen = true;
         try {
+            camera?.postData?.({forceTransparentPreview: true});
             this.renderer.dirty = true;
             this.renderer.draw();
             const off = document.createElement('canvas');
@@ -992,6 +1013,11 @@ class Engine {
         } catch {
             return null;
         } finally {
+            if (camera?.postData) {
+                camera.postData({forceTransparentPreview: Boolean(previousCameraVisibility)});
+                this.renderer.dirty = true;
+                this.renderer.draw();
+            }
             this.drawOffScreen = false;
         }
     }
@@ -1579,6 +1605,8 @@ class Engine {
 
     dispose(): void {
         this.vm.stopAll();
+        this.video?.dispose();
+        this.video = null;
     }
 }
 
