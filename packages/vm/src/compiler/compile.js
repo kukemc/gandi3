@@ -21,9 +21,11 @@ const compile = (thread, sources = null) => {
     const procedures = {};
     const target = thread.target;
     const safeProcedureCache = new WeakMap();
+    const glideInlineCache = new WeakMap();
     const safeProcedureStack = new Set();
-    const canRunToCompletion = script => {
-        if (safeProcedureCache.has(script)) return safeProcedureCache.get(script);
+    const canRunToCompletion = (script, allowGlide = false) => {
+        const cache = allowGlide ? glideInlineCache : safeProcedureCache;
+        if (cache.has(script)) return cache.get(script);
         if (safeProcedureStack.has(script)) return false;
         safeProcedureStack.add(script);
         let safe = true;
@@ -39,14 +41,13 @@ const compile = (thread, sources = null) => {
                 value.kind === 'event.broadcastAndWait' ||
                 value.kind === 'procedures.callAsync' ||
                 value.kind === 'procedures.runBranch' ||
-                value.kind === 'motion.glide' ||
-                value.kind === 'motion.glideTo') {
+                (!allowGlide && (value.kind === 'motion.glide' || value.kind === 'motion.glideTo'))) {
                 safe = false;
                 return;
             }
             if (value.kind === 'procedures.call') {
                 const callee = ir.procedures[value.variant];
-                if (callee && !canRunToCompletion(callee)) {
+                if (callee && !canRunToCompletion(callee, allowGlide)) {
                     safe = false;
                     return;
                 }
@@ -55,7 +56,7 @@ const compile = (thread, sources = null) => {
         };
         visit(script.stack);
         safeProcedureStack.delete(script);
-        safeProcedureCache.set(script, safe);
+        cache.set(script, safe);
         return safe;
     };
 
@@ -177,6 +178,10 @@ const mustYield = (script, procedures, seen) => {
             !(procedureData.yields && mustYield(procedureData, ir.procedures, new Set([procedureData])))) {
             procedureData.warpTimer = false;
             procedureData.yields = false;
+        } else if (procedureData.isWarp && procedureData.yields && canRunToCompletion(procedureData, true) &&
+            !mustYield(procedureData, ir.procedures, new Set([procedureData]))) {
+            // 滑行会生成 yield，单独编译时保留生成器；调用处是生成器时仍可内联。
+            procedureData.inlineIntoGenerator = true;
         }
     }
 

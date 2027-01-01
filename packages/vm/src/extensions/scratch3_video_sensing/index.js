@@ -100,11 +100,44 @@ class Scratch3VideoSensingBlocks {
         this.firstInstall = true;
 
         if (this.runtime.ioDevices) {
+            const cleanup = [];
+            const listen = (event, listener) => {
+                const bound = listener.bind(this);
+                this.runtime.on(event, bound);
+                cleanup.push(() => this.runtime.removeListener(event, bound));
+            };
             // Configure the video device with values from globally stored locations.
-            this.runtime.on(Runtime.PROJECT_LOADED, this.updateVideoDisplay.bind(this));
+            listen(Runtime.PROJECT_LOADED, this.updateVideoDisplay);
 
             // Clear target motion state values when the project starts.
-            this.runtime.on(Runtime.PROJECT_RUN_START, this.reset.bind(this));
+            listen(Runtime.PROJECT_RUN_START, this.reset);
+
+            const clearMotion = () => {
+                this._lastUpdate = null;
+                const targets = this.runtime.targets;
+                this.detect.reset();
+                for (const target of targets) {
+                    const state = target.getCustomState(Scratch3VideoSensingBlocks.STATE_KEY);
+                    if (state) {
+                        state.motionAmount = 0;
+                        state.motionDirection = 0;
+                    }
+                }
+            };
+            const video = this.runtime.ioDevices.video;
+            if (video && typeof video.onDisabled === 'function') cleanup.push(video.onDisabled(clearMotion));
+
+            listen(Runtime.RUNTIME_DISPOSED, () => this.dispose());
+            listen(Runtime.EXTENSION_DELETED, info => {
+                const id = info && typeof info === 'object' ? info.id : info;
+                if (id === 'videoSensing') {
+                    this.dispose();
+                    if (video && typeof video.release === 'function') video.release();
+                }
+            });
+            this._cleanup = () => {
+                for (const off of cleanup.splice(0)) off();
+            };
 
             // Kick off looping the analysis logic.
             this._loop();
@@ -229,6 +262,7 @@ class Scratch3VideoSensingBlocks {
      * @private
      */
     _loop () {
+        if (this._disposed) return;
         const loopTime = Math.max(this.runtime.currentStepTime, Scratch3VideoSensingBlocks.INTERVAL);
         this._loopInterval = setTimeout(this._loop.bind(this), loopTime);
 
@@ -255,6 +289,16 @@ class Scratch3VideoSensingBlocks {
      */
     _stopLoop () {
         clearTimeout(this._loopInterval);
+    }
+
+    /**
+     * Stop sampling and remove listeners so an unloaded project cannot reopen the camera.
+     */
+    dispose () {
+        this._disposed = true;
+        this._stopLoop();
+        if (this._cleanup) this._cleanup();
+        this.detect.reset();
     }
 
     /**
@@ -516,9 +560,21 @@ class Scratch3VideoSensingBlocks {
      * @returns {MotionState} the motion state for the given target
      */
     _analyzeLocalMotion (target) {
-        const drawable = this.runtime.renderer._allDrawables[target.drawableID];
+        const renderer = this.runtime.renderer;
+        const drawable = renderer && renderer._allDrawables[target.drawableID];
         const state = this._getMotionState(target);
-        this.detect.getLocalMotion(drawable, state);
+        if (!drawable) {
+            state.motionAmount = state.motionDirection = 0;
+            return state;
+        }
+        let area = null;
+        if (renderer.edges) {
+            area = renderer.edges;
+        } else if (renderer.getNativeSize) {
+            const [width, height] = renderer.getNativeSize();
+            area = {left: -width / 2, right: width / 2, bottom: -height / 2, top: height / 2};
+        }
+        this.detect.getLocalMotion(drawable, state, area);
         return state;
     }
 
@@ -571,9 +627,9 @@ class Scratch3VideoSensingBlocks {
         if (state === VideoState.OFF) {
             this.runtime.ioDevices.video.disableVideo();
         } else {
-            this.runtime.ioDevices.video.enableVideo();
             // Mirror if state is ON. Do not mirror if state is ON_FLIPPED.
             this.runtime.ioDevices.video.mirror = state === VideoState.ON;
+            this.runtime.ioDevices.video.enableVideo();
         }
     }
 

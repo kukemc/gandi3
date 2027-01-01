@@ -720,6 +720,7 @@ class VirtualMachine extends EventEmitter {
         // 工具必须在旧作品消失前失效，不能等 PROJECT_LOADED 才换代。
         this.emit('PROJECT_LOADING');
         this.runtime.dispose();
+        this.runtime.ioDevices.video._deferEnable = false;
         // 旧作品迁移留下的别名表属于旧作品
         this.runtime.treeAliases = emptyAliases();
         this.runtime.treeMigrationFailed = false;
@@ -947,7 +948,13 @@ class VirtualMachine extends EventEmitter {
                     this.runtime.fireWaitingLoadCallbackQueue();
                 })
                 .catch(error => {
-                    if (this._projectProcessingUniqueId === _projectProcessingUniqueId) this.emit('PROJECT_LOAD_FAILED');
+                    if (this._projectProcessingUniqueId === _projectProcessingUniqueId) {
+                        if (this.runtime.ioDevices.video._deferEnable) {
+                            this.runtime.ioDevices.video._deferEnable = false;
+                            this.runtime.ioDevices.video.release();
+                        }
+                        this.emit('PROJECT_LOAD_FAILED');
+                    }
                     // Intentionally rejecting here (want errors to be handled by caller)
                     if (Object.prototype.hasOwnProperty.call(error, 'validationError')) {
                         return Promise.reject(JSON.stringify(error));
@@ -1464,6 +1471,8 @@ class VirtualMachine extends EventEmitter {
     deserializeProject (projectJSON, zip, _projectProcessingUniqueId, options) {
         // Clear the current runtime without cancelling this load's own token.
         this.clear(true);
+        // The extension's initial defaults must not open the camera for a project saved with video off.
+        this.runtime.ioDevices.video._deferEnable = true;
         this.runtime.autoRenamedAssets = 0;
         // 紧跟 clear()（那里已经 library.clear() 换代）：装载期间库只记账不发 LIBRARY_UPDATE，
         // 所有场景装好后 _deserializeLibrary 结算一次。sb2 也走这里，表为空
