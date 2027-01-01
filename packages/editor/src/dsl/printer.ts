@@ -429,6 +429,53 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
     let activeBranchNames = new Set<string>();
     /** 当前定义里 参数名 → 形参标识符 */
     let activeParameterNames = new Map<string, string>();
+    /** 当前定义里 积木堆参数（%p）的参数 id → 形参标识符：身体里的椭圆按 paramid 认，不按名字 */
+    let defineBranchIds = new Map<string, string>();
+    /**
+     * 包着当前位置的调用 C 口，外层在前：这个口的积木堆参数 id → 口的回调形参标识符。
+     * 拖进 C 口的 %p 椭圆属于被调用的那块积木，按 paramid 认；写成口的回调形参，
+     * 外面的 define 就算有同名参数也不会认错。
+     */
+    let mouthScopes: Array<Map<string, string>> = [];
+    /** 参数 id → 参数名，用来给口的回调形参起名 */
+    const branchParameterNames = new Map<string, string>();
+    {
+        const external = options.procedures;
+        const sources = [...(external && external !== blocks ? Object.values(external) : []), ...Object.values(blocks)];
+        for (const block of sources) {
+            if (block.opcode !== 'procedures_prototype' || typeof block.mutation?.proccode !== 'string') continue;
+            const ids = parseArray(block.mutation.argumentids);
+            const names = parseArray(block.mutation.argumentnames);
+            const types = [...block.mutation.proccode.matchAll(/%([snbcp])/g)].map(match => match[1]);
+            ids.forEach((id, index) => { if (types[index] === 'p') branchParameterNames.set(id, names[index] ?? ''); });
+        }
+    }
+    /** 第 index 个参数（积木堆参数）归哪个口：后面最近的口，没有就前面最近的口（和 VM 的 branchArgumentOwner 同一条） */
+    const branchOwner = (types: string[], index: number): number => {
+        for (let i = index + 1; i < types.length; i++) if (types[i] === 'c') return i;
+        for (let i = index - 1; i >= 0; i--) if (types[i] === 'c') return i;
+        return -1;
+    };
+    /** 一段积木（含输入里的）里所有非影子的积木堆参数椭圆的 paramid */
+    const branchReportersIn = (start: string | null): Set<string> => {
+        const found = new Set<string>();
+        const seen = new Set<string>();
+        const walk = (id: string | null | undefined): void => {
+            for (let at = id; at && blocks[at] && !seen.has(at); at = blocks[at].next) {
+                seen.add(at);
+                const block = blocks[at];
+                if (block.opcode === 'argument_reporter_branch' && !block.shadow && typeof block.mutation?.paramid === 'string') {
+                    found.add(block.mutation.paramid);
+                }
+                for (const input of Object.values(block.inputs ?? {})) {
+                    walk(input.block);
+                    if (input.shadow && input.shadow !== input.block) walk(input.shadow);
+                }
+            }
+        };
+        walk(start);
+        return found;
+    };
     /**
      * 数字框、文字框、取色器这类输入框里的值。先写成普通字面量（数字不加引号、原文写法照抄），再用编译器
      * 同一条规则（inferShadow）算这个字面量会编成哪种输入框：对得上就这么写，对不上就包一层 `int(…)` /
@@ -524,8 +571,7 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
                 return primary(alias);
             }
         }
-        if (child.opcode === 'argument_reporter_string_number' || child.opcode === 'argument_reporter_boolean' ||
-            (child.opcode === 'argument_reporter_branch' && !child.shadow)) {
+        if (child.opcode === 'argument_reporter_string_number' || child.opcode === 'argument_reporter_boolean') {
             const name = String(child.fields.VALUE?.value ?? '');
             const parameter = activeParameterNames.get(name);
             if (parameter) {
@@ -533,6 +579,33 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
                 return primary(parameter);
             }
             // 定义之外（或定义里没有这个参数）的参数积木：Scratch 允许拖出来用，照积木原样写
+        }
+        if (child.opcode === 'argument_reporter_branch' && !child.shadow) {
+            const name = String(child.fields.VALUE?.value ?? '');
+            const paramid = typeof child.mutation?.paramid === 'string' ? child.mutation.paramid : undefined;
+            // 积木堆参数椭圆按 paramid 认：先看包着它的调用 C 口（里层在前），再看所在的 define
+            if (paramid !== undefined) {
+                for (let i = mouthScopes.length - 1; i >= 0; i--) {
+                    const alias = mouthScopes[i].get(paramid);
+                    if (alias) {
+                        visited.add(id);
+                        return primary(alias);
+                    }
+                }
+                const own = defineBranchIds.get(paramid);
+                if (own) {
+                    visited.add(id);
+                    return primary(own);
+                }
+            } else if (!mouthScopes.length) {
+                // 没有 paramid 的旧椭圆：照旧按名字认所在 define 的参数
+                const parameter = activeParameterNames.get(name);
+                if (parameter) {
+                    visited.add(id);
+                    return primary(parameter);
+                }
+            }
+            // 不属于任何包着它的作用域（比如拖到别处的椭圆）：照积木原样写
         }
         const literal = literalShadow(child);
         if (literal !== undefined) {
@@ -1175,9 +1248,22 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
             activeParameterNames = new Map();
             names.forEach((name, n) => { if (!activeParameterNames.has(name)) activeParameterNames.set(name, parameters[n]); });
             const previousInDefine = inDefine;
+            const previousBranchIds = defineBranchIds;
+            const previousMouths = mouthScopes;
             inDefine = true;
+            defineBranchIds = new Map();
+            mouthScopes = [];
+            {
+                const ids = parseArray(mutation?.argumentids);
+                const types = [...String(mutation?.proccode ?? '').matchAll(/%([snbcp])/g)].map(match => match[1]);
+                ids.forEach((id, n) => { if (types[n] === 'p') defineBranchIds.set(id, parameters[n]); });
+            }
             let body: string;
-            try { body = callbackBody(block.next ?? null, depth); } finally { inDefine = previousInDefine; }
+            try { body = callbackBody(block.next ?? null, depth); } finally {
+                inDefine = previousInDefine;
+                defineBranchIds = previousBranchIds;
+                mouthScopes = previousMouths;
+            }
             activeBranchNames = previousBranches;
             activeParameterNames = previousParameters;
             return `define(${scalar(template)}, (${parameters.join(', ')}) => {${body ? `\n${body}\n${indentation(depth)}` : ''}})`;
@@ -1196,14 +1282,46 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
                 if (types[index] !== 'c') {
                     return block.inputs[id] ? valueP(block.inputs[id].block ?? null, depth, expected, {check: types[index] === 'b'}).text : 'null';
                 }
-                const body = callbackBody(block.inputs[`SUBSTACK${id}`]?.block ?? null, depth);
-                return `() => {${body ? `\n${body}\n${indentation(depth)}` : ''}}`;
+                const mouth = block.inputs[`SUBSTACK${id}`]?.block ?? null;
+                // 这个口的积木堆参数：口里用到了其中的椭圆，就把它们写成回调形参，口里的椭圆写成形参名
+                const owned = types.flatMap((type, at) => type === 'p' && branchOwner(types, at) === index ? [at] : []);
+                const usedIds = owned.length ? branchReportersIn(mouth) : new Set<string>();
+                const scope = new Map<string, string>();
+                let aliases: string[] = [];
+                if (owned.some(at => usedIds.has(String(ids[at])))) {
+                    const taken = new Set<string>(aliasBlocked());
+                    // 口里引用到的外层参数（define 的、外层口的）不能被这里的形参遮住
+                    for (const used of usedIds) {
+                        const outer = [...mouthScopes].reverse().map(item => item.get(used)).find(Boolean) ?? defineBranchIds.get(used);
+                        if (outer) taken.add(outer);
+                    }
+                    aliases = owned.map((at, k) => {
+                        const real = branchParameterNames.get(String(ids[at])) ?? '';
+                        let alias = validName(real) && real !== '_' && !taken.has(real) ? real : `arg${k + 1}`;
+                        for (let n = k + 1; taken.has(alias); n++) alias = `arg${n}`;
+                        taken.add(alias);
+                        scope.set(String(ids[at]), alias);
+                        return alias;
+                    });
+                }
+                mouthScopes = [...mouthScopes, scope];
+                let body: string;
+                try { body = callbackBody(mouth, depth); } finally { mouthScopes = mouthScopes.slice(0, -1); }
+                return `(${aliases.join(', ')}) => {${body ? `\n${body}\n${indentation(depth)}` : ''}}`;
             });
             return `call[${scalar(code)}](${guardFirst(args).join(', ')})`;
         }
         if (block.opcode === 'procedures_run_branch') {
             const name = String(block.fields.VALUE?.value ?? '');
-            if (activeBranchNames.has(name)) return `${name}()`;
+            const identifier = activeParameterNames.get(name) ?? name;
+            if (activeBranchNames.has(identifier)) {
+                // 积木堆参数：这个口的每个参数在「执行」上各有一格（按参数 id 命名），写进 body(...) 的参数里
+                const runnerIds = parseArray(block.mutation?.argumentids);
+                const extra = runnerIds.length ? runnerIds : Object.keys(block.inputs ?? {});
+                if (!extra.length) return `${identifier}()`;
+                const values = extra.map(key => block.inputs[key] ? valueP(block.inputs[key].block ?? null, depth + 1, 'text').text : 'null');
+                return `${identifier}(${values.join(', ')})`;
+            }
         }
         const dynamic = schema[block.opcode] && dynamicShape(block.opcode, schema[block.opcode], [], block);
         const spec = dynamic?.spec ?? schema[block.opcode];

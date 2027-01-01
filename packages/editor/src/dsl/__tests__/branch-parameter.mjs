@@ -57,4 +57,105 @@ const again = compileDsl(printed, {baseBlocks: blocks});
 assert.deepEqual(again.diagnostics, []);
 assert.equal(printDsl(again.blocks), printed);
 assert.deepEqual(again.blocks, blocks);
+
+// Bugbot（PR #42）三条：拖进调用 C 口的 %p 椭圆按 paramid 认；「执行」上的积木堆参数格要一起往返
+const clone = value => JSON.parse(JSON.stringify(value));
+const prototypesOf = table => Object.values(table).filter(b => b.opcode === 'procedures_prototype');
+const idsOf = (table, prefix) => JSON.parse(prototypesOf(table).find(b => b.mutation.proccode.startsWith(prefix)).mutation.argumentids);
+const draggedOval = (id, name, paramid, parent) => ({id, opcode: 'argument_reporter_branch', parent, next: null, inputs: {},
+    fields: {VALUE: {name: 'VALUE', value: name}}, shadow: false, topLevel: false,
+    mutation: {tagName: 'mutation', children: [], paramid}});
+const dragged = table => Object.values(table).filter(b => b.opcode === 'argument_reporter_branch' && !b.shadow);
+
+// 1. define 里嵌套调用另一个 %p 积木，两边的积木堆参数同名：拖进里层 C 口的椭圆仍是里层那个参数
+{
+    const base = compileDsl(`define("outer %p %c", (j, body) => {
+    call["inner %p %c"]("j", () => {
+        looks.say("x");
+    });
+    body();
+});
+define("inner %p %c", (j, body) => {
+    body();
+});
+`);
+    assert.deepEqual(base.diagnostics, []);
+    const table = clone(base.blocks);
+    const innerIds = idsOf(table, 'inner');
+    const outerIds = idsOf(table, 'outer');
+    const nested = Object.values(table).find(b => b.opcode === 'procedures_call');
+    const say = table[nested.inputs[`SUBSTACK${innerIds[1]}`].block];
+    table.nestedOval = draggedOval('nestedOval', 'j', innerIds[0], say.id);
+    say.inputs.MESSAGE = {name: 'MESSAGE', block: 'nestedOval', shadow: say.inputs.MESSAGE.shadow};
+    const text = printDsl(table);
+    assert.match(text, /call\["inner %p %c"\]\("j", \(j\) => \{\s*looks\.say\(j\)/,
+        'the oval dragged into the nested mouth is printed as that mouth callback parameter');
+    const fresh = compileDsl(text);
+    assert.deepEqual(fresh.diagnostics, []);
+    const freshInner = idsOf(fresh.blocks, 'inner');
+    const freshOuter = idsOf(fresh.blocks, 'outer');
+    const reporters = dragged(fresh.blocks);
+    assert.equal(reporters.length, 1);
+    assert.equal(reporters[0].mutation?.paramid, freshInner[0], 'nested mouth oval keeps the inner %p id');
+    assert.notEqual(reporters[0].mutation?.paramid, freshOuter[0]);
+    assert.equal(printDsl(fresh.blocks), text);
+    assert.notEqual(innerIds[0], outerIds[0]);
+}
+
+// 2. 顶层调用（不在 define 里）的 C 口里拖进 %p 椭圆：打印再编译后 paramid 还在
+{
+    const base = compileDsl(`define("inner %p %c", (k, body) => {
+    body();
+});
+@at(0, 0) call["inner %p %c"]("k", () => {
+    looks.say("y");
+});
+`);
+    assert.deepEqual(base.diagnostics, []);
+    const table = clone(base.blocks);
+    const innerIds = idsOf(table, 'inner');
+    const top = Object.values(table).find(b => b.opcode === 'procedures_call' && b.topLevel);
+    const say = table[top.inputs[`SUBSTACK${innerIds[1]}`].block];
+    table.topOval = draggedOval('topOval', 'k', innerIds[0], say.id);
+    say.inputs.MESSAGE = {name: 'MESSAGE', block: 'topOval', shadow: say.inputs.MESSAGE.shadow};
+    const text = printDsl(table);
+    assert.match(text, /call\["inner %p %c"\]\("k", \(k\) => \{\s*looks\.say\(k\)/);
+    const fresh = compileDsl(text);
+    assert.deepEqual(fresh.diagnostics, []);
+    const reporters = dragged(fresh.blocks);
+    assert.equal(reporters.length, 1);
+    assert.equal(reporters[0].mutation?.paramid, idsOf(fresh.blocks, 'inner')[0],
+        'the oval dragged into a top-level call mouth keeps its paramid');
+    assert.equal(printDsl(fresh.blocks), text);
+}
+
+// 3. 「执行 (身体)」上按参数 id 命名的积木堆参数格：打印成 body(...)，编译回来还是那几格
+{
+    const base = compileDsl(`define("inner %p %c", (k, body) => {
+    body();
+});
+`);
+    assert.deepEqual(base.diagnostics, []);
+    const table = clone(base.blocks);
+    const innerIds = idsOf(table, 'inner');
+    const runner = Object.values(table).find(b => b.opcode === 'procedures_run_branch');
+    runner.mutation = {tagName: 'mutation', children: [], argumentids: JSON.stringify([innerIds[0]]), argumentnames: JSON.stringify(['k'])};
+    runner.inputs[innerIds[0]] = {name: innerIds[0], block: 'runnerValue', shadow: 'runnerValue'};
+    table.runnerValue = {id: 'runnerValue', opcode: 'text', parent: runner.id, next: null, inputs: {},
+        fields: {TEXT: {name: 'TEXT', value: '7'}}, shadow: true, topLevel: false};
+    const text = printDsl(table);
+    assert.match(text, /body\("7"\)/, 'runner branch-parameter inputs are printed');
+    const fresh = compileDsl(text);
+    assert.deepEqual(fresh.diagnostics, []);
+    const freshIds = idsOf(fresh.blocks, 'inner');
+    const freshRunner = Object.values(fresh.blocks).find(b => b.opcode === 'procedures_run_branch');
+    const input = freshRunner.inputs[freshIds[0]];
+    assert.ok(input, 'the runner keeps its branch-parameter input');
+    assert.equal(fresh.blocks[input.block].fields.TEXT.value, '7');
+    assert.deepEqual(JSON.parse(freshRunner.mutation.argumentids), [freshIds[0]]);
+    assert.equal(printDsl(fresh.blocks), text);
+    const based = compileDsl(text, {baseBlocks: table});
+    assert.deepEqual(based.diagnostics, []);
+    assert.equal(printDsl(based.blocks), text);
+}
 console.log('Branch parameter (%p) DSL round trip passed');

@@ -390,6 +390,22 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
      * 是 ccw_hat_parameter（type 'h'，值按名字取，名字对不上读成空串）。
      */
     let activeParameters: Map<string, {type: string; name: string; label?: string; id?: string}> | null = null;
+    /** 当前正在编的 define 的参数表：定义里的「执行 (身体)」按它找回这个口的积木堆参数 */
+    let activeDefinition: Procedure | null = null;
+    /** 包着当前位置的调用 C 口所绑定的积木堆参数 id：写出来的 argument.reporter_branch 不按这些 id 认 */
+    let mouthParamIds: string[] = [];
+    /** 定义里 id 为 mouthId 的那个口（%c）的积木堆参数：[{id, name}]，按出现顺序（归属规则同 VM 的 branchArgumentOwner） */
+    const branchOwned = (procedure: Procedure, mouthId: string): Array<{id: string; name: string}> => {
+        const at = procedure.ids.indexOf(mouthId);
+        if (at === -1 || procedure.types[at] !== 'c') return [];
+        const owner = (index: number): number => {
+            for (let i = index + 1; i < procedure.types.length; i++) if (procedure.types[i] === 'c') return i;
+            for (let i = index - 1; i >= 0; i--) if (procedure.types[i] === 'c') return i;
+            return -1;
+        };
+        return procedure.types.flatMap((type, index) => type === 'p' && owner(index) === at ?
+            [{id: String(procedure.ids[index]), name: String(procedure.names[index] ?? '')}] : []);
+    };
     /** 在回调体里编一段：形参（hat 参数椭圆 / 可再生 reporter）进入作用域，里层看得见外层的 */
     const withParameters = <T, >(bindings: NonNullable<Call['callbackScope']>['bindings'], run: () => T): T => {
         const previous = activeParameters;
@@ -464,10 +480,14 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                 }
                 return field ? parameter.name : {opcode: parameter.name, args: Object.create(null), line, column, comment: item.comment};
             }
-            if (parameter) return field ? parameter.name : {opcode: parameter.type === 'h' ? 'ccw_hat_parameter' :
-                parameter.type === 'b' ? 'argument_reporter_boolean' : parameter.type === 'p' ? 'argument_reporter_branch' :
-                    'argument_reporter_string_number',
-            args: {VALUE: parameter.name}, line, column, comment: item.comment};
+            if (parameter) {
+                const lowered: Call = {opcode: parameter.type === 'h' ? 'ccw_hat_parameter' :
+                    parameter.type === 'b' ? 'argument_reporter_boolean' : parameter.type === 'p' ? 'argument_reporter_branch' :
+                        'argument_reporter_string_number',
+                args: {VALUE: parameter.name}, line, column, comment: item.comment};
+                if (parameter.type === 'p' && parameter.id) (lowered as Call & {branchParamId?: string}).branchParamId = parameter.id;
+                return field ? parameter.name : lowered;
+            }
             if (!binding) return implicitVariable(item, field);
             if (binding.type === 'broadcast') return binding.name;
             if (field) return `@${binding.scope}/${binding.name}`;
@@ -758,8 +778,16 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
             const branch = item.opcode.startsWith('@call:') ? item.opcode.slice(6) : null;
             const parameter = branch ? activeParameters?.get(branch) : undefined;
             if (parameter?.type === 'c') {
-                if (item.positions?.length || Object.keys(item.args).length) return item;
-                return {...item, opcode: 'procedures_run_branch', positions: undefined, args: {VALUE: parameter.name}};
+                if (Object.keys(item.args).length) return item;
+                // body(值, ...)：这个口的积木堆参数，每个值放进「执行」上同参数 id 的那一格
+                const owned = activeDefinition && parameter.id ? branchOwned(activeDefinition, parameter.id) : [];
+                const given = item.positions ?? [];
+                if (given.length && given.length !== owned.length) {
+                    diagnose(item, 'E_PROC', `${branch}() takes ${owned.length} branch parameter value(s), got ${given.length}`);
+                }
+                return {...item, opcode: 'procedures_run_branch', positions: undefined,
+                    args: {VALUE: parameter.name},
+                    ...(given.length ? {branchValues: given.map(arg => lowerValue(arg))} : {})} as Call;
             }
             if (!item.opcode.startsWith('@proc:')) return item;
             const proccode = item.opcode.slice(6);
@@ -786,7 +814,8 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                 asReporter;
             return {...item, opcode: returning ? 'procedures_call_with_return' : 'procedures_call', positions: undefined,
                 args: {proccode, args: Object.fromEntries(supplied.map((arg, index) =>
-                    [names[index] ?? `arg${index + 1}`, lowerValue(arg)]))}};
+                    // C 口写成带形参的回调 `(j) => { ... }`：形参是这个口的积木堆参数，编这个口时再绑定
+                    [names[index] ?? `arg${index + 1}`, isLambda(arg) ? arg : lowerValue(arg)]))}};
         }
         const spec = schema[item.opcode];
         if (spec) item = reorderLegacy(item, spec);
@@ -1350,11 +1379,33 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
         }
         block.next = null;
         blocks[id] = block;
-        if (block.opcode === 'argument_reporter_branch' && block.mutation?.paramid === undefined) {
-            const owner = [...(activeParameters?.values() ?? [])].find(parameter =>
-                parameter.type === 'p' && parameter.name === String(block.fields.VALUE?.value ?? call.args.VALUE ?? ''));
-            if (owner?.id) block.mutation = {...block.mutation, tagName: 'mutation', children: block.mutation?.children ?? [],
-                paramid: owner.id};
+        if (block.opcode === 'argument_reporter_branch') {
+            const carried = (call as Call & {branchParamId?: string}).branchParamId ??
+                (rawCall as Call & {branchParamId?: string}).branchParamId;
+            const stampId = (paramid: string): void => {
+                block.mutation = {...block.mutation, tagName: 'mutation', children: block.mutation?.children ?? [], paramid};
+            };
+            if (carried) stampId(carried);
+            else if (block.mutation?.paramid === undefined && !block.shadow) {
+                // 照积木原样写出来的椭圆（argument.reporter_branch）：原来那块有 paramid 就沿用；
+                // 否则按名字在各个定义的积木堆参数里找，包着它的调用 C 口已经绑定的那些不算（那些写成了口的回调形参）
+                const name = String(block.fields.VALUE?.value ?? call.args.VALUE ?? '');
+                const candidates = new Set<string>();
+                for (const procedure of procedures.values()) procedure.ids.forEach((argumentId, index) => {
+                    if (procedure.types[index] === 'p' && String(procedure.names[index] ?? '') === name &&
+                        !mouthParamIds.includes(String(argumentId))) candidates.add(String(argumentId));
+                });
+                if (candidates.size === 1) stampId([...candidates][0]);
+                else {
+                    const owner = [...(activeParameters?.values() ?? [])].find(parameter =>
+                        parameter.type === 'p' && parameter.name === name && parameter.id && !mouthParamIds.includes(parameter.id));
+                    if (owner?.id) stampId(owner.id);
+                }
+            } else if (block.mutation?.paramid === undefined) {
+                const owner = [...(activeParameters?.values() ?? [])].find(parameter =>
+                    parameter.type === 'p' && parameter.name === String(block.fields.VALUE?.value ?? call.args.VALUE ?? ''));
+                if (owner?.id) stampId(owner.id);
+            }
         }
         if (dynamic) {
             const groups = variadicOf(call.opcode, staticSpec) ?? [];
@@ -1836,7 +1887,9 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                 }
             }
             const expected = spec?.inputs[key]?.type ?? procedureTypes[key];
-            if (expected === 'stack' && !isStack(arg) && arg !== null) diagnose(call, 'E_SLOT_TYPE', `${key} requires a callback`);
+            const mouthLambda = isLambda(arg) && key.startsWith('SUBSTACK') &&
+                (call.opcode === 'procedures_call' || call.opcode === 'procedures_call_with_return') ? arg : null;
+            if (expected === 'stack' && !isStack(arg) && !mouthLambda && arg !== null) diagnose(call, 'E_SLOT_TYPE', `${key} requires a callback`);
             if (expected === 'boolean' && !isCall(arg) && typeof arg !== 'boolean' && arg !== null) {
                 diagnose(call, 'E_SLOT_TYPE', `${key} requires a Boolean`, booleanFix(null));
             }
@@ -1844,7 +1897,31 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
             const existing: VmInput = own(block.inputs, key) ?? {name: key, block: null, shadow: null};
             const input = {...existing};
             block.inputs[key] = input;
-            if (isStack(arg)) {
+            if (mouthLambda) {
+                // 调用 C 口的回调形参按位置对上这个口的积木堆参数；口里写形参就是那颗椭圆（带这个参数的 id）
+                const lambda = mouthLambda.lambda;
+                const code = String(block.mutation?.proccode ?? '');
+                const procedure = procedures.get(code);
+                const callIds = (parseArray(block.mutation?.argumentids) ?? []).map(String);
+                const mouthId = key.slice('SUBSTACK'.length);
+                const mouthIndex = callIds.indexOf(mouthId);
+                const owned = procedure && mouthIndex !== -1 ? branchOwned({...procedure,
+                    ids: callIds.length === procedure.ids.length ? callIds : procedure.ids}, mouthId) : [];
+                if (lambda.expression !== undefined || !lambda.body) diagnoseAt(mouthLambda, 'E_SLOT_TYPE', `${key} requires a callback`);
+                if (lambda.parameters.length > owned.length) {
+                    diagnoseAt(mouthLambda, 'E_PROC', `This call mouth has ${owned.length} branch parameter(s), got ${lambda.parameters.length} callback parameter(s)`);
+                }
+                const previousParameters = activeParameters;
+                const previousMouth = mouthParamIds;
+                activeParameters = new Map([...(previousParameters ?? []), ...lambda.parameters.flatMap((alias, index) =>
+                    owned[index] ? [[alias, {type: 'p', name: owned[index].name, id: owned[index].id}] as
+                        [string, {type: string; name: string; id?: string}]] : [])]);
+                mouthParamIds = [...previousMouth, ...owned.map(item => item.id)];
+                try { input.block = makeStack(lambda.body ?? [], id, input.block); } finally {
+                    activeParameters = previousParameters;
+                    mouthParamIds = previousMouth;
+                }
+            } else if (isStack(arg)) {
                 if (!key.startsWith('SUBSTACK') && spec?.inputs[key]?.type !== 'stack') {
                     diagnose(call, 'E_SLOT_TYPE', `${key} is not a stack input`);
                 }
@@ -2003,6 +2080,56 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                 input.shadow = shadowId;
             } else diagnose(call, 'E_SLOT_TYPE', `Unsupported value for ${key}`);
         }
+        if (block.opcode === 'procedures_run_branch') {
+            const values = (call as Call & {branchValues?: Value[]}).branchValues ??
+                (rawCall as Call & {branchValues?: Value[]}).branchValues;
+            const definition = activeDefinition;
+            const mouthName = String(block.fields.VALUE?.value ?? '');
+            const mouthIndex = definition ? definition.names.findIndex((name, index) =>
+                definition.types[index] === 'c' && String(name) === mouthName) : -1;
+            const owned = definition && mouthIndex !== -1 ? branchOwned(definition, String(definition.ids[mouthIndex])) : [];
+            if (values && owned.length) {
+                // 和 Blockly 建出来的一样：每格按参数 id 命名，mutation 记下这几格的 id 和名字
+                const previousIds = (parseArray(block.mutation?.argumentids) ?? []).map(String);
+                for (const stale of previousIds) if (!owned.some(item => item.id === stale)) delete block.inputs[stale];
+                owned.forEach((item, index) => {
+                    const value = index < values.length ? values[index] : null;
+                    if (value === null || value === undefined) {
+                        if (!block.inputs[item.id]) block.inputs[item.id] = {name: item.id, block: null, shadow: null};
+                        return;
+                    }
+                    const previous = block.inputs[item.id];
+                    const shadowId = previous?.shadow && blocks[previous.shadow]?.opcode === 'text' ? previous.shadow : pick('text');
+                    const literal = typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
+                    if (literal || value === EMPTY) {
+                        const text = value === EMPTY ? '' : String(value);
+                        const shadow: VmBlock = blocks[shadowId] ?? {id: shadowId, opcode: 'text', parent: id, next: null,
+                            inputs: {}, fields: {}, shadow: true, topLevel: false};
+                        blocks[shadowId] = {...shadow, id: shadowId, opcode: 'text', parent: id, next: null, inputs: {},
+                            fields: {TEXT: {...shadow.fields?.TEXT, name: 'TEXT', value: text}}, shadow: true, topLevel: false};
+                        used.add(shadowId);
+                        if (previous?.block && previous.block !== shadowId && previous.block !== previous.shadow) {
+                            // 原来这一格里放的是别的积木：换成字面量时不再引用它
+                        }
+                        block.inputs[item.id] = {name: item.id, block: shadowId, shadow: shadowId};
+                        return;
+                    }
+                    if (!blocks[shadowId]) {
+                        blocks[shadowId] = {id: shadowId, opcode: 'text', parent: id, next: null, inputs: {},
+                            fields: {TEXT: {name: 'TEXT', value: ''}}, shadow: true, topLevel: false};
+                    }
+                    used.add(shadowId);
+                    const childId = isCall(value) ? make(value, id, previous?.block && previous.block !== previous.shadow ? previous.block : undefined).id : null;
+                    if (childId) block.inputs[item.id] = {name: item.id, block: childId, shadow: shadowId};
+                    else {
+                        diagnose(call, 'E_SLOT_TYPE', `Unsupported branch parameter value for ${item.name}`);
+                        block.inputs[item.id] = {name: item.id, block: shadowId, shadow: shadowId};
+                    }
+                });
+                block.mutation = {...block.mutation, tagName: 'mutation', children: block.mutation?.children ?? [],
+                    argumentids: JSON.stringify(owned.map(item => item.id)), argumentnames: JSON.stringify(owned.map(item => item.name))};
+            }
+        }
         /*
          * 积木堆参数（%p）在调用上是一颗影子椭圆（argument_reporter_branch，mutation.paramid 记参数 id），
          * 拖它复制出来的椭圆靠这个 id 取值。文字里它写成椭圆上的名字（或空着的 _）：还原成椭圆。
@@ -2070,13 +2197,15 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
         if (call.body) {
             if (spec && spec.shape !== 'hat') diagnose(call, 'E_SLOT_TYPE', `${call.opcode} is not a hat`);
             const previousParameters = activeParameters;
+            const previousDefinition = activeDefinition;
             if (call.opcode === 'procedures_definition') {
                 const slots = [...String(procedureLabel(rawCall)).matchAll(/%([snbcp])\[([^\]]*)\]/g)];
                 // 积木堆参数（%p）的椭圆按参数 id 认：体内引用它时写进 mutation.paramid
                 const branchIds = procedures.get(parseProcedure(String(rawCall.args.proccode)).code)?.ids ?? [];
                 activeParameters = new Map((rawCall.parameters ?? []).map((identifier, index) =>
                     [identifier, {type: slots[index]?.[1] ?? 's', name: slots[index]?.[2] ?? identifier,
-                        ...(slots[index]?.[1] === 'p' && branchIds[index] ? {id: String(branchIds[index])} : {})}]));
+                        ...(branchIds[index] ? {id: String(branchIds[index])} : {})}]));
+                activeDefinition = procedures.get(parseProcedure(String(rawCall.args.proccode)).code) ?? null;
             } else if (call.hatBindings) {
                 // hat 回调的形参：体内用到就是一块 ccw_hat_parameter（字是椭圆里的参数名）；作用域只在这个 hat 体
                 activeParameters = new Map(call.hatBindings.map(binding =>
@@ -2084,7 +2213,12 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
             }
             const insideDefinition = call.opcode === 'procedures_definition';
             if (insideDefinition) definitionDepth++;
-            try { block.next = makeStack(call.body, id, old?.next); } finally { if (insideDefinition) definitionDepth--; }
+            try { block.next = makeStack(call.body, id, old?.next); } finally {
+                if (insideDefinition) {
+                    definitionDepth--;
+                    activeDefinition = previousDefinition;
+                }
+            }
             activeParameters = previousParameters;
         }
         return block;
