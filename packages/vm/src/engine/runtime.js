@@ -5292,7 +5292,15 @@ class Runtime extends EventEmitter {
             }
             return result;
         };
-        return difference(this._defaultStoredSettings, this._generateAllProjectOptions());
+        const options = difference(this._defaultStoredSettings, this._generateAllProjectOptions());
+        /*
+         * 帧率始终写明。存储默认值是 30，和「没写帧率的老作品按 30 跑」重合；
+         * 但 3.0 新作品默认 60，作者改回 30 时若省略这一项，保存下来的作品就和
+         * 没写帧率的老作品无法区分。打开路径若没有先回到 30（从电脑打开、宿主
+         * 刷新后重新交回作品），上一个作品的 60 会留下来。
+         */
+        options.framerate = this.frameLoop.framerate;
+        return options;
     }
 
     storeProjectOptions () {

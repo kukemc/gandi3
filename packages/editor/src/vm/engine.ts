@@ -1237,30 +1237,54 @@ class Engine {
         void loadExtensionServices(this.vm.extensionManager);
     }
 
+    /**
+     * 打开已有作品之前先回到 30 帧、关掉高清画布。
+     *
+     * 3.0 的新作品跑 60，但那是**新作品**的默认，不是编辑器的默认：原版 Scratch 和
+     * Gandi 2 的作品是按 30 帧写的（「重复执行」里走十步就是每秒三百步），拿 60 跑
+     * 它们所有速度都翻倍。旧的 3.0 作品把帧率设成 30 时也可能没有写 framerate。
+     * 高清画布同理：新作品默认开着，别漏给没写这一项的老作品。
+     *
+     * VM 校验通过后才发出 PROJECT_LOADING 并清除当前作品，之后才解析新作品自己的
+     * 配置。等到那时再复位：校验失败不会改动当前作品，被取代的加载也不会改动新作品。
+     */
+    private async loadWithDefaultSettings(
+        input: ArrayBuffer | string,
+        jsonFormatter?: (json: unknown) => void,
+        options?: unknown,
+    ): Promise<void> {
+        const vm = this.vm;
+        let loadId: unknown;
+        const cleanup = (): void => {
+            vm.off('PROJECT_LOADING', reset);
+        };
+        const reset = (): void => {
+            cleanup();
+            if (vm._projectProcessingUniqueId !== loadId) return;
+            vm.setFramerate(LEGACY_FRAMERATE);
+            this.renderer?.setUseHighQualityRender(false);
+        };
+        vm.on('PROJECT_LOADING', reset);
+        try {
+            const loading = vm.loadProject(input, jsonFormatter, options);
+            loadId = vm._projectProcessingUniqueId;
+            await loading;
+        } finally {
+            cleanup();
+        }
+    }
+
     async loadProject(data: ArrayBuffer | string, options?: {
         signal: AbortSignal;
         confirmExtensionsCallBack: (entries: Array<{id: string; url?: string}>) => Promise<void>;
         checkProject: (json: unknown) => void;
     }): Promise<void> {
         this.warmExtensionServices();
-        /*
-         * 打开之前先回到 30 帧。
-         *
-         * 3.0 的新作品跑 60，但那是**新作品**的默认，不是编辑器的默认：原版 Scratch 和
-         * Gandi 2 的作品是按 30 帧写的（「重复执行」里走十步就是每秒三百步），拿 60 跑
-         * 它们所有速度都翻倍。作品自己写了帧率的（3.0 存出去的都写）会在解析配置时盖掉
-         * 这个 30，所以这行只对「没写帧率的老作品」起作用。
-         *
-         * 也不能不管：上一个作品留下的 60 会漏给下一个。
-         */
-        this.vm.setFramerate(LEGACY_FRAMERATE);
-        // 高清画布同理：新作品默认开着，别漏给没写这一项的老作品
-        this.renderer?.setUseHighQualityRender(false);
         // 素材先要起来，VM 校验、反序列化的那一秒多网络不闲着，见 vm/prefetch
         const prefetch = await prefetchProjectAssets(data, this.storage);
         try {
             options?.signal.throwIfAborted();
-            const loading = this.vm.loadProject(prefetch.input, options?.checkProject, options);
+            const loading = this.loadWithDefaultSettings(prefetch.input, options?.checkProject, options);
             const loadId = this.vm._projectProcessingUniqueId;
             await loading;
             options?.signal.throwIfAborted();
@@ -1427,7 +1451,7 @@ class Engine {
         // which is what makes a big one open at once instead of appearing to
         // hang; 2.0 offers the same thing as a setting.
         this.vm.asyncLoadingProjectAssetsSupported = getSettings().asyncAssets;
-        await this.vm.loadProject(buffer);
+        await this.loadWithDefaultSettings(buffer);
         this.noticeAutoRenamed();
         this.noticeRepairs();
         this.start();
