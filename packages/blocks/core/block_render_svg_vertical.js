@@ -669,6 +669,9 @@ Blockly.BlockSvg.prototype.updateColour = function() {
           field.box_.setAttribute('stroke', this.getColourTertiary());
         }
       }
+      if (field instanceof Blockly.FieldTextDropdown) {
+        field.updateTextDropdownColour_(fillColour);
+      }
       field.setText(null);
     }
   }

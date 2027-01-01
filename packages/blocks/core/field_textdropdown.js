@@ -124,6 +124,66 @@ Blockly.FieldTextDropdown.prototype.init = function() {
 };
 
 /**
+ * 可输入下拉框当前的字色。只有使用普通文本输入框底色的扩展菜单需要单独设置。
+ * @type {?string}
+ * @private
+ */
+Blockly.FieldTextDropdown.prototype.textDropdownColour_ = null;
+
+/**
+ * 高级数据结构等扩展把可输入下拉菜单设成白色，让它看起来和普通文本输入框一样。
+ * 默认的下拉文字和箭头是白色的，在这种底色上会看不见。这里按实际底色选择字色，
+ * 同时供 SVG 和画布文字层使用；扩展分类色上的原生可输入下拉保持原样。
+ * @param {string} fillColour 积木当前的底色。
+ * @package
+ */
+Blockly.FieldTextDropdown.prototype.updateTextDropdownColour_ = function(fillColour) {
+  var block = this.sourceBlock_;
+  if (!this.dropdownFirst_ || !block || !this.textElement_) {
+    return;
+  }
+  var colour = null;
+  if (block.fieldColoured_) {
+    var background = this.box_ ? this.box_.getAttribute('fill') : fillColour;
+    if (typeof background == 'string' && /^#[0-9a-fA-F]{6}$/.test(background)) {
+      var ink = Blockly.BlockSvg.inkOn_(background);
+      var inputText = Blockly.Colours.text || '#575E75';
+      if (background.toUpperCase() === String(Blockly.Colours.textField).toUpperCase()) {
+        colour = inputText;
+      } else if (ink === '#000000') {
+        colour = /^#[0-9a-fA-F]{6}$/.test(inputText) &&
+            Blockly.BlockSvg.inkOn_(inputText) === '#000000' ? inputText : '#575E75';
+      } else {
+        colour = '#FFFFFF';
+      }
+    }
+  }
+  if (colour !== this.textDropdownColour_) {
+    this.textDropdownColour_ = colour;
+    if (colour) {
+      this.textElement_.style.setProperty('fill', colour, 'important');
+    } else {
+      this.textElement_.style.removeProperty('fill');
+    }
+    if (block.workspace && block.workspace.textLayer) {
+      block.workspace.textLayer.invalidate();
+      block.workspace.textLayer.scheduleDraw();
+    }
+  }
+  if (this.arrow_) {
+    if (colour) {
+      var arrowBackground = this.box_ ? this.box_.getAttribute('fill') : fillColour;
+      this.arrow_.style.filter = Blockly.BlockSvg.inkOn_(arrowBackground) === '#000000' ?
+          'brightness(0)' : 'none';
+      this.textDropdownArrowColoured_ = true;
+    } else if (this.textDropdownArrowColoured_) {
+      this.arrow_.style.filter = '';
+      this.textDropdownArrowColoured_ = false;
+    }
+  }
+};
+
+/**
  * Close the input widget if this input is being deleted.
  */
 Blockly.FieldTextDropdown.prototype.dispose = function() {

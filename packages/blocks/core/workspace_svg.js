@@ -3700,6 +3700,13 @@ Blockly.WorkspaceSvg.prototype.recolour = function(colours, opt_gridColour, opt_
       var field = Blockly.Colours.textField;
       if (block.getColour().toUpperCase() !== String(field).toUpperCase()) {
         block.setColour(field, field, block.getColourTertiary());
+      } else if (block.rendered && block.inputList.some(function(input) {
+        return input.fieldRow.some(function(f) {
+          return f instanceof Blockly.FieldTextDropdown && f.dropdownFirst_;
+        });
+      })) {
+        // 底色没变、只换了输入框字色时，可输入下拉也要跟着换。
+        block.updateColour();
       }
       continue;
     }
