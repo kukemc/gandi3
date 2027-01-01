@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import {webpackLoaderCompat, webpackLoaderCompatEsbuild} from './vite-plugin-webpack-loaders';
 import {engineStaleWarning} from './vite-plugin-engine-stale';
 import {uiScale} from './vite-plugin-ui-scale';
+import {colorMixCompat} from './vite-plugin-color-mix';
 import {asyncVorbis} from './vite-plugin-vorbis';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -279,7 +280,7 @@ export const createEditorViteConfig = (options: EditorViteOptions = {}) => defin
         ],
         ...(mode === 'embed' ? {base: './', publicDir: false as const} : {}),
         // 界面大小：样式表里的像素乘上 --g-ui，见 vite-plugin-ui-scale.ts 和 src/ui/uiScale.ts。
-        css: {postcss: {plugins: [uiScale(path.resolve(here, 'src'))]}},
+        css: {postcss: {plugins: [uiScale(path.resolve(here, 'src')), colorMixCompat(path.resolve(here, 'src'))]}},
         resolve: {
             alias: {
                 '@': path.resolve(here, 'src'),

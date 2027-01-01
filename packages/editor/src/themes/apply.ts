@@ -13,6 +13,7 @@ import {syncBgFollow} from './bgFollow';
 import {cachedImageURL, resolveImageURL} from './assets';
 import {cssVariables, ThemeDoc} from './model';
 import {BLOCKS_THEME_VARS} from './blocksContract';
+import {updateColorMixCompat} from './colorMixCompat';
 
 type Listener = (doc: ThemeDoc, revision: number) => void;
 
@@ -182,6 +183,7 @@ export const applyTheme = (doc: ThemeDoc, options: ApplyOptions = {}): void => {
     }
     ensureThemeFonts(doc);
     current = doc;
+    updateColorMixCompat(root);
     revision++;
     for (const fn of [...listeners]) {
         try {
