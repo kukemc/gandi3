@@ -82,7 +82,7 @@ const palette = (id, make, counts) => {
     };
     assert.deepEqual(inspect(makeIn('zh-cn'), false), inspect(makeIn('en'), true));
 };
-palette('gandiPhysics', physicsBlocks, [86, 18, 8, 77, 10]);
+palette('gandiPhysics', physicsBlocks, [89, 18, 8, 80, 10]);
 palette('gandiLighting', lightingBlocks, [36, 5, 5, 27, 8]);
 palette('gandiParticles', particleBlocks, [24, 6, 2, 20, 7]);
 const addProps = {opcode: 'props', blockType: 'command', filter: ['sprite'],

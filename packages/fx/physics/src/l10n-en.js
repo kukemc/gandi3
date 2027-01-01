@@ -296,6 +296,13 @@ export const EN = {
     '阻尼': 'damping',
     '重力倍率': 'gravity scale',
     '碰撞层': 'collision layer',
+    '把我撞的碰撞层设为 [LAYERS]': 'set the collision layers I hit to [LAYERS]',
+    '把我与碰撞层 [LAYER] 的碰撞设为 [ONOFF]': 'set my collision with collision layer [LAYER] to [ONOFF]',
+    '我撞的碰撞层': 'collision layers I hit',
+    '填「全部」，或要撞的层号，如 1,3。填「无」就什么都不撞。只改我撞谁，对方撞不撞我看对方的设置。':
+        'Enter "all", or the layer numbers to hit, such as 1,3. Enter "none" to hit nothing. This only changes what I hit; whether the other body hits me depends on its own setting.',
+    '开或关我和某一层（1–16）的碰撞。原来是「全部」时关掉一层，其余层照撞。':
+        'Turn collision between me and one layer (1-16) on or off. When it was "all", turning one layer off keeps the other layers colliding.',
     '脚底碰撞': 'footprint',
     '单向平台': 'one-way platform',
     '锁转': 'rotation lock',

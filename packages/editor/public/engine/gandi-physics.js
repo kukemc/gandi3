@@ -1,4 +1,4 @@
-globalThis.__GANDI_ENGINE_BUILD__ = '2026-12-27T04:12:50.503Z';
+globalThis.__GANDI_ENGINE_BUILD__ = '2027-01-01T17:25:05.638Z';
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -40451,6 +40451,9 @@ vec4 shade (Surface s) {
     if (v3 === void 0 || v3 === null || v3 === "all" || v3 === "") {
       return "all";
     }
+    if (v3 === "none") {
+      return "none";
+    }
     const list = Array.isArray(v3) ? v3 : String(v3).split(/[,，\s]+/);
     const out = list.map(Number).filter((n2) => Number.isInteger(n2) && n2 >= 1 && n2 <= 16);
     return out.length ? out : "all";
@@ -41060,6 +41063,11 @@ vec4 shade (Surface s) {
     "\u963B\u5C3C": "damping",
     "\u91CD\u529B\u500D\u7387": "gravity scale",
     "\u78B0\u649E\u5C42": "collision layer",
+    "\u628A\u6211\u649E\u7684\u78B0\u649E\u5C42\u8BBE\u4E3A [LAYERS]": "set the collision layers I hit to [LAYERS]",
+    "\u628A\u6211\u4E0E\u78B0\u649E\u5C42 [LAYER] \u7684\u78B0\u649E\u8BBE\u4E3A [ONOFF]": "set my collision with collision layer [LAYER] to [ONOFF]",
+    "\u6211\u649E\u7684\u78B0\u649E\u5C42": "collision layers I hit",
+    "\u586B\u300C\u5168\u90E8\u300D\uFF0C\u6216\u8981\u649E\u7684\u5C42\u53F7\uFF0C\u5982 1,3\u3002\u586B\u300C\u65E0\u300D\u5C31\u4EC0\u4E48\u90FD\u4E0D\u649E\u3002\u53EA\u6539\u6211\u649E\u8C01\uFF0C\u5BF9\u65B9\u649E\u4E0D\u649E\u6211\u770B\u5BF9\u65B9\u7684\u8BBE\u7F6E\u3002": 'Enter "all", or the layer numbers to hit, such as 1,3. Enter "none" to hit nothing. This only changes what I hit; whether the other body hits me depends on its own setting.',
+    "\u5F00\u6216\u5173\u6211\u548C\u67D0\u4E00\u5C42\uFF081\u201316\uFF09\u7684\u78B0\u649E\u3002\u539F\u6765\u662F\u300C\u5168\u90E8\u300D\u65F6\u5173\u6389\u4E00\u5C42\uFF0C\u5176\u4F59\u5C42\u7167\u649E\u3002": 'Turn collision between me and one layer (1-16) on or off. When it was "all", turning one layer off keeps the other layers colliding.',
     "\u811A\u5E95\u78B0\u649E": "footprint",
     "\u5355\u5411\u5E73\u53F0": "one-way platform",
     "\u9501\u8F6C": "rotation lock",
@@ -41282,6 +41290,7 @@ vec4 shade (Surface s) {
     ["friction", "\u6469\u64E6"],
     ["restitution", "\u5F39\u6027"],
     ["gravityScale", "\u91CD\u529B\u500D\u7387"],
+    ["layer", "\u78B0\u649E\u5C42"],
     ["kind", "\u7269\u7406\u7C7B\u578B"],
     ["x", "\u7269\u7406 x \u5750\u6807"],
     ["y", "\u7269\u7406 y \u5750\u6807"],
@@ -41587,6 +41596,21 @@ vec4 shade (Surface s) {
   var isMyself = keyFinder([[MYSELF, "\u6211"]]);
   var isWorld = keyFinder([[WORLD, "\u4E16\u754C"]], "jointOthers");
   var anyOf = (v3) => v3 === void 0 || v3 === null || v3 === "" || isAny(v3) !== null;
+  var parseCollideLayers = (v3) => {
+    const text = String(v3 ?? "").trim();
+    if (!text || text === "\u5168\u90E8" || text.toLowerCase() === "all") return "all";
+    if (text === "\u65E0" || text.toLowerCase() === "none") return "none";
+    let list;
+    try {
+      const parsed = JSON.parse(text);
+      list = Array.isArray(parsed) ? parsed : [parsed];
+    } catch {
+      list = text.replace(/^\[|\]$/g, "").split(/[,，、\s]+/).filter(Boolean);
+    }
+    const out = [...new Set(list.map(Number))];
+    if (!out.length || out.some((n2) => !Number.isInteger(n2) || n2 < 1 || n2 > 16)) throw Error("\u78B0\u649E\u5C42\u8981\u5728 1\u201316 \u4E4B\u95F4\uFF1A" + text);
+    return out.length === 16 ? "all" : out.sort((a2, b2) => a2 - b2);
+  };
   var on = (v3) => v3 === "on" || v3 === true || v3 === "true" || v3 === 1 || v3 === "\u5F00";
   var truthy = (v3) => v3 === true || v3 === "true" || v3 === 1 || v3 === "1";
   var finiteNumber = (v3) => {
@@ -41774,6 +41798,19 @@ vec4 shade (Surface s) {
           { OTHER: menu("actors", ALL_ACTORS), MODE: menu("contactModes", "dash") },
           { ...me, tooltip: t("\u53EA\u6539\u53D8\u53CC\u65B9\u7684\u963B\u6321\uFF0C\u4ECD\u53EF\u68C0\u6D4B\u63A5\u89E6\u3002\u76F4\u7EBF\u51B2\u523A\u770B\u53D1\u8D77\u65B9\uFF0C\u5355\u8F74\u63A7\u901F\u4E0D\u7B97\u3002\u53EA\u5BF9\u5F53\u524D\u9009\u4E2D\u7684\u7269\u4F53\u751F\u6548\u3002") }
         ),
+        cmd(
+          "setCollidesWith",
+          "\u628A\u6211\u649E\u7684\u78B0\u649E\u5C42\u8BBE\u4E3A [LAYERS]",
+          { LAYERS: str("\u5168\u90E8") },
+          { ...me, tooltip: t("\u586B\u300C\u5168\u90E8\u300D\uFF0C\u6216\u8981\u649E\u7684\u5C42\u53F7\uFF0C\u5982 1,3\u3002\u586B\u300C\u65E0\u300D\u5C31\u4EC0\u4E48\u90FD\u4E0D\u649E\u3002\u53EA\u6539\u6211\u649E\u8C01\uFF0C\u5BF9\u65B9\u649E\u4E0D\u649E\u6211\u770B\u5BF9\u65B9\u7684\u8BBE\u7F6E\u3002") }
+        ),
+        cmd(
+          "setLayerCollision",
+          "\u628A\u6211\u4E0E\u78B0\u649E\u5C42 [LAYER] \u7684\u78B0\u649E\u8BBE\u4E3A [ONOFF]",
+          { LAYER: num(2), ONOFF: menu("onOffs", "off") },
+          { ...me, tooltip: t("\u5F00\u6216\u5173\u6211\u548C\u67D0\u4E00\u5C42\uFF081\u201316\uFF09\u7684\u78B0\u649E\u3002\u539F\u6765\u662F\u300C\u5168\u90E8\u300D\u65F6\u5173\u6389\u4E00\u5C42\uFF0C\u5176\u4F59\u5C42\u7167\u649E\u3002") }
+        ),
+        rep("collidesWithValue", "\u6211\u649E\u7684\u78B0\u649E\u5C42", {}, me),
         fold("\u65BD\u529B\u4E0E\u4F4D\u79FB", true),
         cmd(
           "blast",
@@ -42530,6 +42567,7 @@ vec4 shade (Surface s) {
           const d2 = this.myData(u);
           return d2.on === true ? String(d2.type || "dynamic") : "off";
         }
+        if (key2 === "layer") return Number(this.myData(u).layer) || 1;
         if (["mass", "friction", "restitution", "gravityScale"].includes(key2)) return Number(this.myData(u)[key2]);
         if (key2 === "driveRemaining") {
           const entry = this.mine(u);
@@ -42551,6 +42589,46 @@ vec4 shade (Surface s) {
     },
     whenImpact(a2, u) {
       return (this.event(u)?.impulse || 0) > Number(a2.VALUE);
+    },
+    /* ---- 碰撞层 ---- */
+    /** 「撞哪些」现在的样子：'all'、'none'，或去重排好的层号数组。 */
+    collideLayers(u) {
+      const v3 = layersOf(this.myData(u).collidesWith);
+      return v3 === "none" ? "none" : v3 === "all" ? "all" : [...v3].sort((a2, b2) => a2 - b2);
+    },
+    setCollidesWith(a2, u) {
+      return this.afterBody(
+        u,
+        () => this.safe(() => {
+          this.overrideMine(u, { collidesWith: parseCollideLayers(a2.LAYERS) });
+        })
+      );
+    },
+    setLayerCollision(a2, u) {
+      return this.afterBody(
+        u,
+        () => this.safe(() => {
+          const layer = Math.round(finiteNumber(a2.LAYER));
+          if (layer < 1 || layer > 16) throw Error("\u78B0\u649E\u5C42\u8981\u5728 1\u201316 \u4E4B\u95F4\uFF1A" + a2.LAYER);
+          const onoff = on(a2.ONOFF), now2 = this.collideLayers(u);
+          let next;
+          if (now2 === "all") {
+            next = onoff ? "all" : Array.from({ length: 16 }, (_, i) => i + 1).filter((n2) => n2 !== layer);
+          } else {
+            const set2 = new Set(now2 === "none" ? [] : now2);
+            if (onoff) set2.add(layer);
+            else set2.delete(layer);
+            next = set2.size === 0 ? "none" : set2.size === 16 ? "all" : [...set2].sort((x2, y) => x2 - y);
+          }
+          this.overrideMine(u, { collidesWith: next });
+        })
+      );
+    },
+    collidesWithValue(a2, u) {
+      return this.safe(() => {
+        const now2 = this.collideLayers(u);
+        return Array.isArray(now2) ? now2.join(",") : now2;
+      }, "all");
     },
     /* ---- 运动 ---- */
     setSpin(a2, u) {
