@@ -9,9 +9,9 @@
     gap: 8px;
     max-width: 320px;
     padding: 5px 8px;
-    border: 1px solid var(--g-border);
+    border: 1px solid var(--g-line-strong);
     border-radius: calc(6px * var(--g-radius));
-    background: var(--g-panel-head);
+    background: var(--g-opaque-panel-head, var(--g-panel-head));
     color: var(--g-text);
     box-shadow: 0 4px 14px rgb(0 0 0 / calc(28% * var(--g-shadow)));
     font-family: var(--g-font);
