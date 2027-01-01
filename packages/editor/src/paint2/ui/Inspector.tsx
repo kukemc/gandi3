@@ -13,7 +13,7 @@ import {
     Align, align, booleanOp, distribute, editEffects, editFills, editStrokes, flattenOutlineCmd, flip, hasPath, nextEffect, nextFill,
     nextStroke, nudge, outlineOf, setOutlineCmd, setProps
 } from '../model/commands';
-import {BlendMode, Doc, Effect, Fill, NodeId, OutlineStyle, PathNode, SceneNode, Stroke, findNode, updateNode} from '../model/doc';
+import {BlendMode, Doc, Effect, Fill, NodeId, OutlineStyle, PathNode, SceneNode, Stroke, findNode, solid, updateNode} from '../model/doc';
 import {vec} from '../model/geom';
 import {effectiveCornerRadius, pathBounds} from '../model/path';
 import {parseColour} from '../model/recolor';
@@ -89,6 +89,33 @@ const EFFECTS: {name: string; icon: React.ReactNode; is: (e: Effect) => boolean;
     {name: tm('内阴影'), icon: INNER, is: e => e.kind === 'innerShadow', make: () => nextEffect('innerShadow')},
     {name: tm('图层模糊'), icon: <LuDroplet />, is: e => e.kind === 'layerBlur', make: () => nextEffect('layerBlur')},
     {name: tm('背景模糊'), icon: <LuBlend />, is: e => e.kind === 'backgroundBlur', make: () => nextEffect('backgroundBlur')}
+];
+/**
+ * 玻璃预设：一次写入可继续调的背景模糊、高光和淡色底色，并把不透明底色压成半透明，
+ * 让背景模糊透得出来。每种只用一层背景模糊，高光用内阴影代替额外的离屏图层。
+ */
+type GlassPreset = {label: string; apply: (doc: Doc, ids: NodeId[]) => Doc};
+const glassApply = (
+    blur: number, base: number, tint: number, rim: number, shadow?: number
+): GlassPreset['apply'] => (doc, ids) => {
+    const effects: Effect[] = [
+        {kind: 'backgroundBlur', blur},
+        {kind: 'innerShadow', offset: vec(0, 0), blur: 4, spread: 0,
+            colour: `rgba(255,255,255,${rim})`}
+    ];
+    if (shadow !== undefined) {
+        effects.push({kind: 'dropShadow', offset: vec(0, 3), blur: shadow, spread: 0,
+            colour: 'rgba(0,0,0,0.18)'});
+    }
+    return editFills(editEffects(doc, ids, list => [...list, ...effects]), ids, fills => [
+        ...fills.map(f => (f.on !== false && (f.opacity ?? 1) > 0.5 ? {...f, opacity: base} : f)),
+        solid('#ffffff', tint)
+    ]);
+};
+const GLASS_PRESETS: GlassPreset[] = [
+    {label: tm('磨砂玻璃'), apply: glassApply(10, 0.32, 0.16, 0.22)},
+    {label: tm('玻璃'), apply: glassApply(8, 0.22, 0.10, 0.40, 10)},
+    {label: tm('亚克力'), apply: glassApply(16, 0.40, 0.24, 0.26, 6)}
 ];
 
 const withKey = (text: string, id: string): string => {
@@ -634,11 +661,19 @@ const Picked: React.FC<PanelProps & {nodes: SceneNode[]}> = ({editor, nodes, onA
             {many || one?.kind === 'group' ? <Part title={t('所选颜色')}><Colours editor={editor} ids={selection} /></Part> : null}
             {one?.kind === 'raster' ? <Trace editor={editor} /> : null}
 
-            <Part title={t('效果')} right={<Fly title={t('添加效果')} className="ve-btn" label={<LuPlus />}>{close => EFFECTS.map(({name, icon, make}) =>
-                <Item key={name} icon={icon} onClick={() => {
-                    close();
-                    effects(list => [...list, make()]);
-                }}>{t(name)}</Item>)}</Fly>}>
+            <Part title={t('效果')} right={<Fly title={t('添加效果')} className="ve-btn" label={<LuPlus />}>{close => <>
+                {EFFECTS.map(({name, icon, make}) =>
+                    <Item key={name} icon={icon} onClick={() => {
+                        close();
+                        effects(list => [...list, make()]);
+                    }}>{t(name)}</Item>)}
+                <hr />
+                {GLASS_PRESETS.map(({label, apply}) =>
+                    <Item key={label} icon={<LuBlend />} onClick={() => {
+                        close();
+                        go(apply(doc, selection));
+                    }}>{t(label)}</Item>)}
+            </>}</Fly>}>
                 {(one?.effects ?? []).map((effect, i) => {
                     const kind = EFFECTS.find(each => each.is(effect)) ?? EFFECTS[2];
                     const put = (next: Effect): void => effects(list => list.map((e, j) => (j === i ? next : e)));
