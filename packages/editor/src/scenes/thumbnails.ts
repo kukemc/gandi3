@@ -35,7 +35,7 @@ const announce = (): void => {
     }
 };
 
-export const captureCurrent = (): string | null => engine.captureStage(WIDTH, HEIGHT);
+export const captureCurrent = (): string | null => engine.captureStage(WIDTH, HEIGHT, 'jpeg', false, true);
 
 /**
  * 当前场景的 id，直接问运行时。

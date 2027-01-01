@@ -84,7 +84,15 @@ class Video {
      */
     enableVideo () {
         if (!this.provider) return null;
-        return this.provider.enableVideo().then(() => this._setupPreview());
+        // Wait until the loaded project's saved video state is known.
+        if (this._deferEnable) return Promise.resolve();
+        const generation = this._generation || 0;
+        const provider = this.provider;
+        return Promise.resolve(provider.enableVideo()).then(result => {
+            if (generation !== (this._generation || 0) || provider !== this.provider) return;
+            this._enabled = result !== false;
+            if (this._enabled) this._setupPreview();
+        });
     }
 
     /**
@@ -92,9 +100,38 @@ class Video {
      * @return {void}
      */
     disableVideo () {
+        this._generation = (this._generation || 0) + 1;
+        this._enabled = false;
         this._disablePreview();
+        if (this._onDisabled) {
+            for (const listener of this._onDisabled) listener();
+        }
         if (!this.provider) return null;
         this.provider.disableVideo();
+    }
+
+    /**
+     * Subscribe to camera shutdown to discard previously sampled frames.
+     * @param {Function} listener - callback
+     * @return {Function} unsubscribe
+     */
+    onDisabled (listener) {
+        if (!this._onDisabled) this._onDisabled = new Set();
+        this._onDisabled.add(listener);
+        return () => this._onDisabled.delete(listener);
+    }
+
+    /**
+     * Release the camera and every renderer resource, for example when a project is unloaded.
+     */
+    release () {
+        if (this.provider || this._skinId !== -1) {
+            this.disableVideo();
+        } else {
+            this._generation = (this._generation || 0) + 1;
+            this._enabled = false;
+        }
+        this._releasePreview();
     }
 
     /**
@@ -128,27 +165,79 @@ class Video {
         this._ghost = ghost;
         // Confirm that the default value has been changed to a valid id for the drawable
         if (this._drawable !== -1) {
-            this.runtime.renderer.updateDrawableEffect(
+            const renderer = this._previewRenderer || this.runtime.renderer;
+            renderer.updateDrawableEffect(
                 this._drawable,
                 'ghost',
                 this._forceTransparentPreview ? 100 : ghost
             );
+            this.runtime.requestRedraw();
         }
     }
 
     _disablePreview () {
-        if (this._skinId !== -1) {
-            this.runtime.renderer.updateBitmapSkin(this._skinId, new ImageData(...Video.DIMENSIONS), 1);
-            this.runtime.renderer.updateDrawableVisible(this._drawable, false);
-        }
+        clearTimeout(this._renderPreviewTimeout);
+        this._renderPreviewTimeout = null;
         this._renderPreviewFrame = null;
+        this._lastPreviewFrame = null;
+        if (this._skinId !== -1) {
+            const renderer = this._previewRenderer || this.runtime.renderer;
+            renderer.updateBitmapSkin(this._skinId, new ImageData(...Video.DIMENSIONS), 1);
+            renderer.updateDrawableVisible(this._drawable, false);
+            this.runtime.requestRedraw();
+        }
+    }
+
+    _releasePreview () {
+        clearTimeout(this._renderPreviewTimeout);
+        this._renderPreviewTimeout = null;
+        this._renderPreviewFrame = null;
+        this._lastPreviewFrame = null;
+        const renderer = this._previewRenderer || this.runtime.renderer;
+        if (renderer) {
+            if (this._drawable !== -1) renderer.destroyDrawable(this._drawable);
+            if (this._skinId !== -1) renderer.destroySkin(this._skinId);
+            if (this._drawable !== -1 || this._skinId !== -1) this.runtime.requestRedraw();
+        }
+        this._drawable = -1;
+        this._skinId = -1;
+        this._previewRenderer = null;
+    }
+
+    _rendererChanged (renderer) {
+        if (this._previewRenderer === renderer) return;
+        this._releasePreview();
+        if (this._enabled && renderer) this._setupPreview();
+    }
+
+    _fitPreview (renderer) {
+        if (!renderer.getNativeSize || !renderer.updateDrawableScale) return;
+        const [width, height] = renderer.getNativeSize();
+        const edges = renderer.edges;
+        const key = [width, height, edges ? edges.left : 0, edges ? edges.top : 0].join(',');
+        if (this._fitKey === key) return;
+        this._fitKey = key;
+        renderer.updateDrawableScale(this._drawable, [
+            width / Video.DIMENSIONS[0] * 100,
+            height / Video.DIMENSIONS[1] * 100
+        ]);
+        if (renderer.updateDrawablePosition) {
+            renderer.updateDrawablePosition(this._drawable, edges ? [
+                (edges.left + edges.right) / 2,
+                (edges.top + edges.bottom) / 2
+            ] : [0, 0]);
+        }
     }
 
     _setupPreview () {
         const {renderer} = this.runtime;
         if (!renderer) return;
 
+        if (this._previewRenderer && this._previewRenderer !== renderer) this._releasePreview();
+
         if (this._skinId === -1 && this._drawable === -1) {
+            this._previewRenderer = renderer;
+            this._fitKey = null;
             this._skinId = renderer.createBitmapSkin(new ImageData(...Video.DIMENSIONS), 1);
             this._drawable = renderer.createDrawable(StageLayering.VIDEO_LAYER);
             renderer.updateDrawableSkinId(this._drawable, this._skinId);
@@ -171,6 +260,7 @@ class Video {
                 }
 
                 this._renderPreviewTimeout = setTimeout(this._renderPreviewFrame, this.runtime.currentStepTime);
+                this._fitPreview(renderer);
 
                 const imageData = this.getFrame({
                     format: Video.FORMAT_IMAGE_DATA,
@@ -178,11 +268,16 @@ class Video {
                 });
 
                 if (!imageData) {
-                    renderer.updateBitmapSkin(this._skinId, new ImageData(...Video.DIMENSIONS), 1);
+                    if (this._lastPreviewFrame) {
+                        renderer.updateBitmapSkin(this._skinId, new ImageData(...Video.DIMENSIONS), 1);
+                        this._lastPreviewFrame = null;
+                        this.runtime.requestRedraw();
+                    }
                     return;
                 }
 
                 renderer.updateBitmapSkin(this._skinId, imageData, 1);
+                this._lastPreviewFrame = true;
                 this.runtime.requestRedraw();
             };
 

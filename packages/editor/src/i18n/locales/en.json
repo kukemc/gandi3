@@ -6482,6 +6482,8 @@
   "未能将云端作品保存到本地，已取消关闭协作：{message}": "Could not save the cloud project locally; closing collaboration canceled: {message}",
   "未能确认云端写入，已取消关闭协作。请保留本地副本并稍后重试。": "Cloud writes could not be confirmed. Collaboration is still active. Keep a local copy and try again later.",
   "未能确认云端写入，离开前的作品已保存到本机版本历史。": "Cloud writes could not be confirmed. The project was saved to local version history before leaving.",
+  "未获得摄像头权限，请允许访问摄像头后重试": "Camera permission was denied. Allow camera access and try again.",
+  "无法打开摄像头，请检查摄像头是否已连接": "Could not open the camera. Check that a camera is connected.",
   "未获得麦克风权限": "Microphone permission was denied",
   "未被调用的自制积木": "Unused custom blocks",
   "未覆盖的属性继承自{above}": "Properties not overridden are inherited from {above}",

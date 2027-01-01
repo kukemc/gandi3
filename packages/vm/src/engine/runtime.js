@@ -2895,6 +2895,9 @@ class Runtime extends EventEmitter {
         // 场景脚本建的 drawable 要记到场景名下，切走时才藏得掉（扩展画布，反馈 #616）
         if (this.scenes) this.scenes.drawables.attach(renderer);
         this.updatePrivacy();
+        if (this.ioDevices.video && this.ioDevices.video._rendererChanged) {
+            this.ioDevices.video._rendererChanged(renderer);
+        }
     }
 
     /**
@@ -3835,6 +3838,9 @@ class Runtime extends EventEmitter {
             this.emit(Runtime.MONITORS_UPDATE, this._monitorState);
         }
         this.emit(Runtime.RUNTIME_DISPOSED);
+        if (this.ioDevices.video && this.ioDevices.video.release) {
+            this.ioDevices.video.release();
+        }
         this.ioDevices.clock.resetProjectTimer();
         // Reset all managers on the renderer.
         if (this.renderer && this.renderer.resetBuiltinManager) {
@@ -6005,6 +6011,7 @@ class Runtime extends EventEmitter {
      * Handle that the project has loaded in the Virtual Machine.
      */
     handleProjectLoaded () {
+        if (this.ioDevices.video) this.ioDevices.video._deferEnable = false;
         this.emit(Runtime.PROJECT_LOADED);
         this.resetRunId();
     }
