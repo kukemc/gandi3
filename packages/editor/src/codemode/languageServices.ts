@@ -200,7 +200,7 @@ export const procedureSignatures = (blocks: BlockTable): DslSignature[] => {
         if (block.opcode !== 'procedures_prototype' || typeof block.mutation?.proccode !== 'string') continue;
         const code = block.mutation.proccode;
         const names = arrayOf(block.mutation.argumentnames);
-        const types = [...code.matchAll(/%([snbc])/g)].map(match => match[1]);
+        const types = [...code.matchAll(/%([snbcp])/g)].map(match => match[1]);
         const parameters = types.map((type, index) => ({name: String(names[index] ?? `arg${index + 1}`),
             label: `${String(names[index] ?? `arg${index + 1}`)}: ${type === 'b' ? 'boolean' : type === 'c' ? 'stack' : type === 'n' ? 'number' : 'string'}`,
             value: type === 'b' ? 'false' : type === 'c' ? '() => {\n\t\n}' : type === 'n' ? '0' : '""'}));
