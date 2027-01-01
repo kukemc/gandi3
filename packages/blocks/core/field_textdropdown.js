@@ -203,10 +203,11 @@ Blockly.FieldTextDropdown.prototype.updateTextDropdownColour_ = function(fillCol
     }
   }
   if (this.arrow_) {
-    if (colour) {
-      var arrowBackground = this.box_ ? this.box_.getAttribute('fill') : fillColour;
-      this.arrow_.style.filter = Blockly.BlockSvg.inkOn_(arrowBackground) === '#000000' ?
-          'brightness(0)' : 'none';
+    // 配色主题可以直接给文字指定颜色；箭头仍要根据实际底色选择深浅。
+    var arrowLight = isHex(background) &&
+        Blockly.BlockSvg.inkOn_(background) === '#000000';
+    if (colour || (arrowLight && block.labelFill_)) {
+      this.arrow_.style.filter = arrowLight ? 'brightness(0)' : 'none';
       this.textDropdownArrowColoured_ = true;
     } else if (this.textDropdownArrowColoured_) {
       this.arrow_.style.filter = '';

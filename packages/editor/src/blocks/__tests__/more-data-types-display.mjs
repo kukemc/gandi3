@@ -294,6 +294,34 @@ try {
     workspace.recolour(lightTheme);
     assertReadable(lateMenu, lateField, '恢复默认配色');
     assert.equal(lateField.getValue(), '对象');
+    // 非输入框样式的浅色下拉：配色主题指定文字颜色时，箭头也必须是深色。
+    B.Block.setPaint(() => ({primary: '#FFF4CC', secondary: '#F5E8B8', tertiary: '#D8C890', text: '#222222'}));
+    workspace.recolour({textField: '#2A2C33', text: '#F2F3F5'});
+    const painted = createFromXml(
+        '<shadow xmlns="http://www.w3.org/1999/xhtml" type="test_light_textdropdown"><field name="VALUE">浅色</field></shadow>');
+    for (const block of [lightMenu, painted]) {
+        const f = block.getField('VALUE');
+        assert.equal(block.fieldColoured_, false);
+        assert.equal(block.labelFill_, '#222222');
+        assert.equal(f.textDropdownColour_, null);
+        assert.equal(rgb(foreground(f)).join(','), rgb('#222222').join(','));
+        assertReadable(block, f, '配色主题下的浅色下拉框');
+        assert.equal(f.arrow_.style.filter, 'brightness(0)', '配色主题下浅色下拉框的箭头应为深色');
+    }
+
+    B.Block.setPaint(() => ({primary: '#202124', secondary: '#303136', tertiary: '#777777', text: '#F2F3F5'}));
+    workspace.recolour(dark);
+    assertReadable(painted, painted.getField('VALUE'), '配色主题切换为深色');
+    assert.equal(painted.getField('VALUE').arrow_.style.filter, '', '深色配色恢复默认浅色箭头');
+
+    B.Block.setPaint(() => ({primary: '#FFF4CC', secondary: '#F5E8B8', tertiary: '#D8C890', text: '#222222'}));
+    workspace.recolour(lightTheme);
+    assertReadable(painted, painted.getField('VALUE'), '配色主题切换回浅色');
+    assert.equal(painted.getField('VALUE').arrow_.style.filter, 'brightness(0)');
+    painted.dispose(false);
+    B.Block.setPaint(null);
+    workspace.recolour(lightTheme);
+
     lateParent.dispose(false);
     lightMenu.dispose(false);
     nativeLate.dispose(false);
