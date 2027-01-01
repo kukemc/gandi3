@@ -4,6 +4,8 @@ import {argumentKind, COLOUR_ARGUMENT_DEFAULT, displayOpcode, inferShadow, isArg
 import coreSchema from './core-schema.json';
 import {callbackLayout, callbackParamName, dynamicShape, groupSlotPattern, hatLayout, hatParamDefault, mutationMatches, slotName,
     isActorGroup, isShaderVector, variadicOf, type CallbackLayout} from './dynamic';
+import {addedVariantParameters, blockInfoOf, cloneInfo, fileNameOf, variantDefault, methodNameOf, sameVariant, sameVariantSignature, specFromBlockInfo, variantSpec,
+    type DynamicVariant} from './dynamicVariants';
 import {placeCompiled} from './layout';
 import {procedureLayout, readProcedureLayout, type ProcedureRow} from './procedureLayout';
 import {isSceneMenuOpcode, resolveSceneMenuValue, SceneRefError, type SceneMenus} from './menuRefs';
@@ -85,6 +87,11 @@ export interface BlockSpec {
     branchCount?: number;
     terminal?: boolean;
     extension?: {id: string; version?: string; url?: string};
+    /**
+     * 同一个操作码下的动态积木变体（GandiPython 按 .py 里的函数生成的积木，形状记在实例的 mutation.blockInfo 里）。
+     * 只有不止一个变体时才有；上面的签名是最后注册的那个变体。
+     */
+    dynamicVariants?: import('./dynamicVariants').DynamicVariant[];
 }
 
 export type Schema = Record<string, BlockSpec>;
@@ -456,7 +463,11 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
         if (isReference(item) && item.forced) {
             // Boolean(x)：标记跟着降级出来的那块积木走
             const lowered = lowerValue({...item, forced: undefined}, field);
-            return isCall(lowered) ? {...lowered, forced: true} : lowered;
+            if (!isCall(lowered)) return lowered;
+            const forced = {...lowered, forced: true};
+            const recorded = dynamicLowering.get(lowered);
+            if (recorded) dynamicLowering.set(forced, {...recorded, original: {...recorded.original, forced: true}});
+            return forced;
         }
         if (isReference(item)) {
             if (item.reference === '_') return field ? null : EMPTY;
@@ -759,8 +770,10 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
         return {...item, positions: canonical.map(name => positions[order.indexOf(name)]),
             ...(item.argumentSpans ? {argumentSpans: canonical.map(name => item.argumentSpans![order.indexOf(name)])} : {})};
     };
+    // 嵌套的动态积木先保留原文和当时的形参，等确定原积木后再降级，避免按错误的变体产生诊断
+    const dynamicLowering = new WeakMap<Call, {original: Call; parameters: Map<string, {type: string; name: string; label?: string; id?: string}> | null}>();
     /** asReporter：这次调用写在输入里（当值用），不是单独一句 */
-    const lowerCall = (item: Call, asReporter = false): Call => {
+    const lowerCall = (item: Call, asReporter = false, context?: {old?: VmBlock}): Call => {
         if (item.opcode === 'data_set') return lowerCall({...item, opcode: 'data_setvariableto'});
         if (item.opcode === 'data_change') return lowerCall({...item, opcode: 'data_changevariableby'});
         // operator.add(a, b, c, ...) 是 operator.arithmetic(a, "+", b, "+", c, ...) 的写法（混合运算符仍写 operator.arithmetic）
@@ -818,7 +831,18 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                     // C 口写成带形参的回调 `(j) => { ... }`：形参是这个口的积木堆参数，编这个口时再绑定
                     [names[index] ?? `arg${index + 1}`, isLambda(arg) ? arg : lowerValue(arg)]))}};
         }
-        const spec = schema[item.opcode];
+        let spec = schema[item.opcode];
+        if (spec?.dynamicVariants?.length) {
+            if (!context) {
+                if (dynamicLowering.has(item)) return item;
+                const deferred = {...item};
+                dynamicLowering.set(deferred, {original: item, parameters: activeParameters});
+                return deferred;
+            }
+            const chosen = chooseDynamicVariant(item, spec, context.old);
+            if (chosen.variant) spec = variantSpec(spec, chosen.variant);
+            else if (chosen.keepInfo) spec = specFromBlockInfo(spec, chosen.keepInfo);
+        }
         if (spec) item = reorderLegacy(item, spec);
         if (spec) item = structureCall(item, spec);
         const slots = spec?.parameters ?? [...Object.keys(spec?.fields ?? {}), ...Object.keys(spec?.inputs ?? {})];
@@ -841,6 +865,8 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
     const normalize = (call: Call): Call => {
         if (!call.positions) return call;
         const staticSpec = schema[call.opcode];
+        // 变体的位置参数等挑出变体后再按它的参数顺序对上
+        if (staticSpec?.dynamicVariants?.length) return call;
         const length = call.positions.length;
         /*
          * 核心的可变积木按位置写：槽数由位置参数的个数定（运算类 [a, op, b, op, c]；join 每个一个；三元 / if 超出
@@ -1319,8 +1345,145 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
         }
         return letters;
     };
+
+    /**
+     * 动态扩展积木（GandiPython）挑变体。先后：
+     *  1. 写了 ARGS：通用的「调用文件 … 中的方法 …」积木（生成的积木没有 ARGS）。
+     *  2. 写了 METHOD（可加 FILE）并且对得上某个生成的变体：那个变体；METHOD / FILE 是选择用的，不是参数。
+     *  3. 改的是原来那块积木，且它的变体放得下写出的参数：沿用它。
+     *  4. 参数名只放得进一个变体：那个变体。多个都放得下时，参数名正好是它全部参数的那个；再不然取最后注册的。
+     *  5. 什么都没写：新建时用最后注册的变体（和以前一样）。
+     */
+    const literalText = (value: Value | undefined): string | undefined =>
+        typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
+    const chooseDynamicVariant = (call: Call, base: BlockSpec, old?: VmBlock): {variant?: DynamicVariant;
+        selectors: string[]; keepInfo?: unknown; error?: string; fix?: string} => {
+        const variants = base.dynamicVariants ?? [];
+        const generated = variants.filter(variant => variant.method !== undefined);
+        const generic = variants.find(variant => variant.method === undefined);
+        const keys = Object.keys(call.args);
+        const names = (variant: DynamicVariant) => new Set([...Object.keys(variant.inputs), ...Object.keys(variant.fields)]);
+        const fits = (variant: DynamicVariant, used: string[]) => {
+            const own = names(variant);
+            return used.every(key => own.has(key) || key.startsWith('$extra_'));
+        };
+        const describe = () => generated.map(variant => `${variant.file ?? ''}:${variant.method}`).join(', ');
+        const oldInfo = blockInfoOf(old);
+        const oldVariant = oldInfo ? variants.find(variant => sameVariant(variant.blockInfo, oldInfo)) : undefined;
+        const methodSel = literalText(call.args.METHOD);
+        const fileSel = literalText(call.args.FILE);
+        const selectors = ['METHOD', 'FILE'].filter(key => keys.includes(key) && literalText(call.args[key]) !== undefined);
+
+        const writtenSelectors = ['METHOD', 'FILE'].filter(key => keys.includes(key));
+        const stale = oldInfo && !oldVariant && methodNameOf(oldInfo) !== undefined ? oldInfo : undefined;
+        const keepStale = () => {
+            // 原来那块的 blockInfo 已经不在登记的变体里（文件改过）：照它自己的参数读回，
+            // 打印出来的 METHOD / FILE 只是用来指明是哪一块的，去掉
+            const own = (stale?.arguments ?? {}) as Record<string, unknown>;
+            const matching = selectors.filter(key => !Object.prototype.hasOwnProperty.call(own, key) &&
+                (key === 'METHOD' ? methodSel === methodNameOf(stale) : fileSel === fileNameOf(stale)));
+            return {selectors: matching, keepInfo: stale as unknown};
+        };
+
+        if (generic && keys.includes('ARGS') && !(oldVariant && oldVariant.method !== undefined && !fits(generic, keys))) {
+            return {variant: generic, selectors: []};
+        }
+        // 原通用积木仍按通用积木的参数写：METHOD / FILE 是它自己的输入
+        if (oldVariant && oldVariant.method === undefined && fits(oldVariant, keys)) {
+            return {variant: oldVariant, selectors: []};
+        }
+        if (writtenSelectors.length) {
+            const literal = writtenSelectors.every(key => selectors.includes(key));
+            const matched = literal ? generated.filter(variant =>
+                (methodSel === undefined || variant.method === methodSel) &&
+                (fileSel === undefined || variant.file === fileSel)) : [];
+            const staleMatches = !!stale && literal &&
+                (methodSel === undefined || methodNameOf(stale) === methodSel) &&
+                (fileSel === undefined || fileNameOf(stale) === fileSel);
+            if (staleMatches && (methodSel === undefined || !matched.length)) return keepStale();
+            if (!matched.length) {
+                // 变量或积木作 METHOD / FILE：只有通用积木能这样写
+                if (!literal && generic && fits(generic, keys)) return {variant: generic, selectors: []};
+                const given = writtenSelectors.map(key => {
+                    const value = literalText(call.args[key]);
+                    return key + ': ' + (value !== undefined ? JSON.stringify(value) : '(not a literal)');
+                }).join(', ');
+                return {selectors: [], error: 'Unknown ' + displayOpcode(call.opcode, base.category) + ' block with ' + given, fix: 'variants of ' + call.opcode + ': ' + describe() + '; use ARGS to create the generic call block'};
+            }
+            if (matched.length === 1) return {variant: matched[0], selectors};
+            const used = keys.filter(key => !selectors.includes(key));
+            const fitting = matched.filter(variant => fits(variant, used));
+            if (oldVariant && matched.includes(oldVariant) &&
+                (fitting.includes(oldVariant) || (methodSel !== undefined && fitting.length === 0))) {
+                return {variant: oldVariant, selectors};
+            }
+            if (fitting.length === 1) return {variant: fitting[0], selectors};
+            const exact = fitting.filter(variant => used.length > 0 && names(variant).size === used.length);
+            if (methodSel === undefined && exact.length === 1) return {variant: exact[0], selectors};
+            return {selectors: [], error: methodSel !== undefined ?
+                call.opcode + ' has several blocks named ' + methodSel + '; add FILE' :
+                call.opcode + ' has several blocks in ' + fileSel + '; add METHOD',
+                fix: matched.map(variant => 'METHOD: ' + JSON.stringify(variant.method) + ', FILE: ' + JSON.stringify(variant.file ?? '')).join(', ')};
+        }
+        if (oldVariant && oldVariant.method !== undefined) {
+            if (fits(oldVariant, keys)) return {variant: oldVariant, selectors: []};
+        } else if (stale) {
+            return keepStale();
+        }
+        const used = keys;
+        const pool = generated.length ? generated : variants;
+        if (!used.length && !call.positions) {
+            return {variant: variants[variants.length - 1], selectors: []};
+        }
+        const candidates = pool.filter(variant => fits(variant, used));
+        if (candidates.length === 1) return {variant: candidates[0], selectors: []};
+        if (candidates.length > 1) {
+            const exact = candidates.filter(variant => {
+                const own = names(variant);
+                return used.length > 0 && own.size === used.length && used.every(key => own.has(key));
+            });
+            if (exact.length === 1) return {variant: exact[0], selectors: []};
+            const last = variants[variants.length - 1];
+            if (candidates.includes(last)) return {variant: last, selectors: []};
+            return {variant: candidates[candidates.length - 1], selectors: []};
+        }
+        if (generic && fits(generic, keys)) return {variant: generic, selectors: []};
+        return {selectors: [], error: 'Unknown input ' + (used.find(key => !variants.some(variant => names(variant).has(key))) ?? used[0]),
+            fix: 'variants of ' + call.opcode + ': ' + describe() + '; pick one with METHOD (and FILE) in the named arguments'};
+    };
+
+
+    /** 变体积木作为子积木时的形状：返回值积木和布尔积木共用操作码，按挑出的变体算 */
+    const variantShapeOf = (raw: Call, base: BlockSpec, candidate?: string | null): BlockSpec['shape'] => {
+        // 和 make() 同一套规则找原来那块，只读，不占用 id
+        const anchored = anchorFor(raw, raw.opcode);
+        const id = anchored ?? (candidate && anchoredIds.has(candidate) ? undefined : candidate);
+        const old = id && blocks[id]?.opcode === raw.opcode && !used.has(id) ? blocks[id] : undefined;
+        const chosen = chooseDynamicVariant(raw, base, old);
+        if (chosen.variant) return chosen.variant.shape;
+        if (chosen.keepInfo) return specFromBlockInfo(base, chosen.keepInfo).shape;
+        return base.shape;
+    };
+
     const make = (rawCall: Call, parent: string | null, candidate?: string | null): VmBlock => {
-        const call = normalize(lowerCall(rawCall));
+        const lower = (): Call => {
+            const dynamicBase = schema[rawCall.opcode];
+            if (!dynamicBase?.dynamicVariants?.length) return lowerCall(rawCall);
+            // 先确定原来的积木和对应的变体，再降级参数：字段还是输入取决于这一变体的签名
+            const anchored = anchorFor(rawCall, rawCall.opcode);
+            const existingId = anchored ?? (candidate && anchoredIds.has(candidate) ? undefined : candidate);
+            const previous = existingId && blocks[existingId]?.opcode === rawCall.opcode && !used.has(existingId) ?
+                blocks[existingId] : undefined;
+            const recorded = dynamicLowering.get(rawCall);
+            if (recorded) {
+                const parameters = activeParameters;
+                activeParameters = recorded.parameters;
+                try { return lowerCall(recorded.original, false, {old: previous}); }
+                finally { activeParameters = parameters; }
+            }
+            return lowerCall(rawCall, false, {old: previous});
+        };
+        const call = normalize(lower());
         const id = pick(call.opcode, anchorFor(rawCall, call.opcode) ?? (candidate && anchoredIds.has(candidate) ? null : candidate));
         used.add(id);
         locations.set(id, rawCall);
@@ -1328,8 +1491,54 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
         const argtypes = staticSpec ? inferArgtypes(call, staticSpec, blocks[id]) : undefined;
         const dynamic = staticSpec ? dynamicShape(call.opcode, staticSpec, Object.keys(call.args), undefined,
             call.variadicCounts, argtypes) : null;
-        const spec = dynamic?.spec ?? staticSpec;
+        let spec = dynamic?.spec ?? staticSpec;
         const old = blocks[id];
+        // 动态扩展积木的变体（GandiPython）：按实例的 blockInfo、写出来的 METHOD / FILE 或参数名挑签名，
+        // 新建时把这个变体的 blockInfo 写进 mutation。
+        let variantMutation: Record<string, unknown> | undefined;
+        let variantSwitch = false;
+        if (staticSpec?.dynamicVariants?.length) {
+            const chosen = chooseDynamicVariant(call, staticSpec, old);
+            if (chosen.error) diagnose(call, 'E_UNKNOWN_ARG', chosen.error, chosen.fix);
+            if (chosen.variant) {
+                spec = variantSpec(staticSpec, chosen.variant);
+                if (call.positions) {
+                    const slots = chosen.variant.parameters;
+                    const args: Record<string, Value> = Object.assign(Object.create(null), call.args);
+                    call.positions.forEach((item, index) => {
+                        const key = slots[index];
+                        if (key) args[key] = item; else args[`$extra_${index}`] = item;
+                    });
+                    call.args = args;
+                }
+                const oldInfo = blockInfoOf(old);
+                if (!old || !oldInfo || !sameVariant(oldInfo, chosen.variant.blockInfo)) {
+                    variantMutation = {tagName: 'mutation', children: [], blockInfo: cloneInfo(chosen.variant.blockInfo)};
+                    variantSwitch = !!old;
+                } else if (!sameVariantSignature(oldInfo, chosen.variant.blockInfo)) {
+                    // 同一个函数改了参数：存下的 blockInfo 要和这次编译用的签名一致
+                    variantMutation = {...old.mutation, tagName: 'mutation', children: old.mutation?.children ?? [],
+                        blockInfo: cloneInfo(chosen.variant.blockInfo)};
+                    variantSwitch = true;
+                }
+            } else if (chosen.keepInfo) {
+                spec = specFromBlockInfo(staticSpec, chosen.keepInfo);
+                if (call.positions) {
+                    const slots = spec.parameters ?? [];
+                    const args: Record<string, Value> = Object.assign(Object.create(null), call.args);
+                    call.positions.forEach((item, index) => {
+                        const key = slots[index];
+                        if (key) args[key] = item; else args['$extra_' + index] = item;
+                    });
+                    call.args = args;
+                }
+            }
+            if (chosen.selectors.length) {
+                const args: Record<string, Value> = Object.assign(Object.create(null), call.args);
+                for (const key of chosen.selectors) delete args[key];
+                call.args = args;
+            }
+        }
         if (dynamic?.error) diagnose(call, dynamic.errorCode ?? 'E_DYNAMIC_LIMIT', dynamic.error,
             'split the block: keep at most the allowed number of groups here and move the rest into a second block');
         /*
@@ -1379,7 +1588,13 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
             if (!old || 'topLevel' in old || parent === null) block.topLevel = parent === null;
         }
         block.next = null;
+        if (variantSwitch) {
+            // 换成同一操作码的另一个变体：旧变体的参数不留
+            for (const key of Object.keys(block.inputs)) if (!spec?.inputs[key]) delete block.inputs[key];
+            for (const key of Object.keys(block.fields)) if (!spec?.fields[key]) delete block.fields[key];
+        }
         blocks[id] = block;
+        if (variantMutation) block.mutation = variantMutation;
         if (block.opcode === 'argument_reporter_branch') {
             const carried = (call as Call & {branchParamId?: string}).branchParamId ??
                 (rawCall as Call & {branchParamId?: string}).branchParamId;
@@ -1986,7 +2201,8 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                     const returnCode = arg.opcode === 'procedures_call_with_return' &&
                         typeof arg.args.proccode === 'string' ? parseProcedure(arg.args.proccode).code : null;
                     const returnMutation = returnCode ? procedures.get(returnCode)?.mutation : null;
-                    const childShape = returnMutation?.returntype === 'boolean' ? 'boolean' : child?.shape;
+                    const childShape = returnMutation?.returntype === 'boolean' ? 'boolean' :
+                        child?.dynamicVariants?.length ? variantShapeOf(arg, child, input.block) : child?.shape;
                     const sameLegacySlot = own(old?.inputs, key)?.block &&
                         blocks[own(old?.inputs, key)!.block as string]?.opcode === arg.opcode;
                     if (child && child.shape !== 'reporter' && child.shape !== 'boolean' && child.shape !== 'shadow') {
@@ -2239,6 +2455,29 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
             // 旧积木上没有 mutation、下面也确实不能接积木（积木库读不到 hasnext 就当 false）：不添
             if (!(old && !old.mutation && hasnext === 'false')) {
                 block.mutation = {...block.mutation, tagName: 'mutation', children: [], hasnext};
+            }
+        }
+        if (spec && old && variantSwitch) {
+            // 换成另一个变体或同一函数新增了参数：补上新参数的默认输入 / 字段，原有参数不动
+            for (const name of addedVariantParameters(old, spec)) {
+                if (hasOwn(call.args, name) || hasOwn(block.inputs, name) || hasOwn(block.fields, name)) continue;
+                const input = spec.inputs[name];
+                const value = variantDefault(spec, name, schema, options.dynamicOptions);
+                if (!input) {
+                    setOwn(block.fields, name, {name, value: value ?? ''});
+                } else if (input.type === 'boolean' || input.type === 'stack') {
+                    setOwn(block.inputs, name, {name, block: null, shadow: null});
+                } else {
+                    const opcode = input.shadowOpcode ?? (input.type === 'number' ? 'math_number' : 'text');
+                    const fieldName = Object.keys(schema[opcode]?.fields ?? {})[0] ?? (opcode.startsWith('math_') ? 'NUM' : 'TEXT');
+                    const shadowId = pick(opcode);
+                    const shadowValue = value === null ? '' : opcode.startsWith('math_') ? String(value) : value;
+                    blocks[shadowId] = {id: shadowId, opcode, parent: id, next: null, inputs: {},
+                        fields: input.binder ? {} : {[fieldName]: {name: fieldName, value: shadowValue}},
+                        shadow: true, topLevel: false};
+                    used.add(shadowId);
+                    setOwn(block.inputs, name, {name, block: shadowId, shadow: shadowId});
+                }
             }
         }
         if (spec) {

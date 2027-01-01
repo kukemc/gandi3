@@ -3,6 +3,7 @@ import coreSchema from './core-schema.json';
 import {CORE_VARIADIC} from './dynamic';
 import {applyMoreDataTypesSchema} from './sugar/moreDataTypes';
 import {variantText} from '../blocks/variantSearch';
+import {fileNameOf, methodNameOf, type DynamicVariant} from './dynamicVariants';
 
 interface BlockDefinition {
     inputList: Array<{
@@ -43,6 +44,8 @@ interface ExtensionBlock {
     text?: string;
     arguments?: Record<string, {type?: string; defaultValue?: unknown; menu?: string; shadowType?: string}>;
     branchCount?: number;
+    isDynamic?: boolean;
+    extra?: {FILE?: string; METHOD?: unknown};
     /** 回调式积木（遍历 / map / reduce……）的 lambda 体输入名：一个表达式输入，里面能引用同一块积木上的参数槽 */
     lambdaInput?: string;
     /** VM 摊平后的可扩展段规格（extension-support/expandable-blocks.js 的 normalizeSegment；一段一份） */
@@ -236,6 +239,8 @@ export const exportSchema = (library: BlockLibrary, extensions: ExtensionInfo[] 
             }
         }
     }
+    /** 动态积木：同一操作码的每个变体各记一份，循环结束后挂到 schema 上 */
+    const dynamicVariants = new Map<string, DynamicVariant[]>();
     for (const extension of extensions) {
         const menuValues = (menuName: string): {menu: {acceptReporters?: boolean; isTypeable?: boolean} | null; values: unknown[] | null;
             options: string[] | undefined} => {
@@ -379,7 +384,21 @@ export const exportSchema = (library: BlockLibrary, extensions: ExtensionInfo[] 
                 ...(type.includes('end') ? {terminal: true} : {}),
                 text: block.text ? {en: block.text} : undefined,
                 extension: {id: extension.id, version: extension.version, url: extension.url}};
+            if (block.isDynamic) {
+                const list = dynamicVariants.get(opcode) ?? [];
+                const method = methodNameOf(block);
+                list.push({shape, inputs: {...inputs}, fields: {...fields}, parameters: [...parameters],
+                    ...(block.text ? {text: {en: block.text}} : {}),
+                    blockInfo: JSON.parse(JSON.stringify(block)),
+                    ...(method !== undefined ? {method} : {}),
+                    ...(method !== undefined && fileNameOf(block) !== undefined ? {file: fileNameOf(block)} : {})});
+                dynamicVariants.set(opcode, list);
+            }
         }
+    }
+    for (const [opcode, list] of dynamicVariants) {
+        // 只有一个动态积木时也要记录：新建的实例同样需要完整的 mutation.blockInfo
+        if (list.length > 0 && result[opcode]) result[opcode].dynamicVariants = list;
     }
     // 「高级数据结构」自己改 Blockly.Blocks 做的动态参数，getInfo 里只有取不到的 dynamicArgsInfo：并入内置描述表
     return applyMoreDataTypesSchema(result);
