@@ -3,6 +3,8 @@ import {findNode, matrixTo, textFont, textLayout} from '../model/doc';
 import {apply, scaleOf, vec} from '../model/geom';
 import {toScreen} from '../render/viewport';
 import {Editor} from './useEditor';
+import {isPaintTextInput} from './keyboard';
+import {askedAt, isAsking} from '@/ui/pickSource';
 
 /**
  * 改字的时候盖在画布上的那个输入框。
@@ -16,9 +18,22 @@ import {Editor} from './useEditor';
  * 到的就是最终的样子 —— 不是「在别处编辑，回来才知道效果」。
  */
 
+/**
+ * 点到这里不算「不要这个文字块了」：右侧属性栏，以及属性栏弹出来的菜单、浮层和取色器。
+ *
+ * 新建的空文字块在输入框失焦时会被清掉。可是想先在属性栏里挑好字体、字号再打字的话，
+ * 点属性栏本身就会让输入框失焦 —— 文字块当场没了（GANDI-920）。
+ */
+const PROPERTY_UI = '.ve-scroll, .p2-select-menu, .p2-pop, .cp';
+const inPropertyUi = (target: EventTarget | null): boolean =>
+    target instanceof Element && Boolean(target.closest(PROPERTY_UI));
+
 const TextEditor: React.FC<{editor: Editor}> = ({editor}) => {
     const box = useRef<HTMLTextAreaElement>(null);
+    /** 指针此刻按在属性栏上：数字框会 preventDefault，失焦拖到松手才发生，relatedTarget 不一定可靠。 */
+    const propertyPress = useRef(false);
     const id = editor.editing;
+    const endEditing = editor.endEditing;
     const node = id ? findNode(editor.doc, id) : null;
 
     /*
@@ -40,6 +55,64 @@ const TextEditor: React.FC<{editor: Editor}> = ({editor}) => {
         });
         return () => cancelAnimationFrame(frame);
     }, [id]);
+
+    /*
+     * 失焦之后输入框可能还留着（焦点去了属性栏）。这时再点画布、工具条、图层，
+     * 输入框不会再失焦一次，所以由这里的按下收工：空的照旧清掉。Esc 同理。
+     */
+    useEffect(() => {
+        if (!id) {
+            return;
+        }
+        const doc = box.current?.ownerDocument ?? document;
+        const down = (e: PointerEvent): void => {
+            const target = e.target;
+            if (box.current && target instanceof Node && box.current.contains(target)) {
+                propertyPress.current = false;
+                return;
+            }
+            if (inPropertyUi(target)) {
+                propertyPress.current = true;
+                return;
+            }
+            // 取色器让画布取色：这一下按在画布上是取颜色，不是离开文字。
+            if (askedAt(target)) {
+                propertyPress.current = true;
+                return;
+            }
+            propertyPress.current = false;
+            endEditing();
+        };
+        const up = (): void => {
+            // 松手之后才失焦的（preventDefault 过的按下），留到下一轮再清记号。
+            setTimeout(() => {
+                propertyPress.current = false;
+            }, 0);
+        };
+        const key = (e: KeyboardEvent): void => {
+            if (e.key !== 'Escape' || doc.activeElement === box.current) {
+                return;
+            }
+            // dock 只看 defaultPrevented 决定是否退出最大化；这一下 Esc 还在处理改字，面板要留着。
+            e.preventDefault();
+            const active = doc.activeElement;
+            if (inPropertyUi(active)) {
+                // 开着的下拉、浮层，以及属性栏里正在输入的框，先让它们自己处理 Esc。
+                if (isAsking() || doc.querySelector('.p2-select-menu, .p2-pop, .cp') || isPaintTextInput(active)) {
+                    return;
+                }
+            }
+            endEditing();
+        };
+        doc.addEventListener('pointerdown', down, true);
+        doc.addEventListener('pointerup', up, true);
+        doc.addEventListener('keydown', key, true);
+        return () => {
+            doc.removeEventListener('pointerdown', down, true);
+            doc.removeEventListener('pointerup', up, true);
+            doc.removeEventListener('keydown', key, true);
+        };
+    }, [id, endEditing]);
 
     if (!id || !node || node.kind !== 'text') {
         return null;
@@ -104,7 +177,12 @@ const TextEditor: React.FC<{editor: Editor}> = ({editor}) => {
                 caretColor: colour && colour.kind === 'solid' ? colour.colour : 'var(--g-accent)'
             }}
             onChange={e => editor.setText(id, e.target.value)}
-            onBlur={editor.endEditing}
+            onBlur={e => {
+                if (inPropertyUi(e.relatedTarget) || propertyPress.current || isAsking()) {
+                    return;
+                }
+                editor.endEditing();
+            }}
             onPointerDown={e => e.stopPropagation()}
             onKeyDown={e => {
                 // Esc 收工；回车要能换行，所以不能拿它当确认。

@@ -2126,6 +2126,25 @@ const CostumeEditor: React.FC<{
                     return;
                 }
             }
+            /*
+             * 焦点去了属性栏、改字却还没结束（GANDI-920 之后会这样留着）。
+             *
+             * 这时 Delete、撤销、微调、粘贴这些照旧会动文档：删掉正在改的文字块、撤掉更早的一步，
+             * 之后收工又按开始改字前那份还原，前后对不上。所以改字期间这些键都不管，
+             * 只有工具快捷键例外：换工具就是不再改字了，先收工（空的照旧清掉）再换。
+             */
+            if (editor.editing) {
+                const meta = e.ctrlKey || e.metaKey;
+                if (!meta && !editor.pen) {
+                    const wanted = paintTool(e, 'paint.vec');
+                    if (wanted && VEC_TOOLS.has(wanted)) {
+                        e.preventDefault();
+                        editor.endEditing();
+                        editor.setTool(wanted as typeof editor.tool);
+                    }
+                }
+                return;
+            }
             const rawCombo = comboOf(e);
             const aliasCombo = asCtrl(rawCombo);
             const vecHit = (id: string): boolean => {
@@ -2606,6 +2625,10 @@ const CostumeEditor: React.FC<{
                 return;
             }
             if (isPaintTextInput(e.target) || isPaintTextInput(document.activeElement)) {
+                return;
+            }
+            // 改字还没结束（焦点在属性栏）：这时贴进来的东西会在收工时被开始改字前那份盖掉或搅乱。
+            if (editor.editing) {
                 return;
             }
             const active = document.activeElement;
