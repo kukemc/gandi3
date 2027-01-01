@@ -52,7 +52,7 @@ const withSettings = (json: string, settings: Any): string => {
     const stage = project.targets.find((target: Any) => target.isStage);
     if (!stage) throw new FileError('E_EXPORT_PROJECT', 'Serialized entry scene has no stage');
     stage.comments ??= {};
-    const text = 'Configuration for https://turbowarp.org/\n' +
+    const text = 'Configuration for https://gandi.kuke.ink/\n' +
         "You can move, resize, and minimize this comment, but don't edit it by hand. " +
         'This comment can be deleted to remove the stored settings.\n' + optionJson(settings.options) + MAGIC;
     const existing = Object.values(stage.comments).find((comment: Any) => comment.text?.includes(MAGIC)) as Any;
