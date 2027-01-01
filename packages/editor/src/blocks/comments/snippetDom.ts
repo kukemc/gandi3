@@ -44,7 +44,10 @@ const bindings = (owner: Any): Record<string, VariableBinding> => {
 const snippetXml = (dsl: string, workspace: Any): string | null => {
     // Complex or long payloads show their complete source instead of an incomplete thumbnail.
     const parsed = parseWithSchema(dsl, runtimeSchema() as never);
-    if (parsed.diagnostics.length || parsed.scripts.length !== 1 || parsed.notes.length || parsed.declarations.length ||
+    // 广播声明只是给出消息名称，打印广播积木时会自动生成；名称本身会显示在积木里。
+    // 保留原始 DSL，拖回工作区时仍能识别这条消息。变量和列表的初始值仍显示完整代码。
+    const hiddenDeclarations = parsed.declarations.some(declaration => declaration.type !== 'broadcast');
+    if (parsed.diagnostics.length || parsed.scripts.length !== 1 || parsed.notes.length || hiddenDeclarations ||
         parsed.scriptFrames.some(Boolean)) return null;
     const target = targetById(workspace?.documentId);
     if (!target) return null;
