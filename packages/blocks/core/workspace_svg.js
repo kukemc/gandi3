@@ -2978,7 +2978,13 @@ Blockly.WorkspaceSvg.prototype.updateFrameScale_ = function() {
   }
 };
 
-Blockly.WorkspaceSvg.prototype.setScale = function(newScale) {
+/**
+ * Set the workspace scale.
+ * @param {number} newScale New scale.
+ * @param {boolean=} opt_preserveOtherEditors Keep active text editors in other
+ *     workspaces when the palette automatically follows the interface size.
+ */
+Blockly.WorkspaceSvg.prototype.setScale = function(newScale, opt_preserveOtherEditors) {
   // The reset button and pinching set the scale outright; a preview left running
   // would commit the scale it was showing half a second later.
   if (this.zoomPreviewActive_) {
@@ -3017,7 +3023,43 @@ Blockly.WorkspaceSvg.prototype.setScale = function(newScale) {
   } else {
     this.translate(this.scrollX, this.scrollY);
   }
-  Blockly.hideChaff(false);
+  // 移动端软键盘会改变界面高度，积木栏随之自动调整比例。
+  // 这不是用户缩放主工作区，不能因此关闭另一个工作区正在编辑的输入框（GANDI-898）。
+  var keepEditor = false;
+  if (opt_preserveOtherEditors) {
+    var workspace = this;
+    var isOtherWorkspace = function(owner) {
+      var ws = owner && owner.sourceBlock_ && owner.sourceBlock_.workspace;
+      if (!ws || ws === workspace || (ws.options && ws.options.parentWorkspace) === workspace) {
+        return false;
+      }
+      var flyout = workspace.flyout_ || (workspace.getToolbox && workspace.getToolbox() &&
+          workspace.getToolbox().flyout_);
+      return !flyout || flyout.workspace_ !== ws;
+    };
+    var widgetOwner = Blockly.WidgetDiv.owner_;
+    var dropdownOwner = Blockly.DropDownDiv.owner_;
+    var active = document.activeElement;
+    var dropdownEditing = dropdownOwner && active &&
+        (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') &&
+        Blockly.DropDownDiv.DIV_ && Blockly.DropDownDiv.DIV_.contains(active);
+    if ((widgetOwner && Blockly.FieldTextInput &&
+        widgetOwner instanceof Blockly.FieldTextInput && isOtherWorkspace(widgetOwner)) ||
+        (dropdownEditing && isOtherWorkspace(dropdownOwner))) {
+      keepEditor = true;
+    }
+  }
+  if (keepEditor) {
+    Blockly.Tooltip.hide();
+    if (Blockly.WidgetDiv.isVisible()) {
+      Blockly.WidgetDiv.repositionForWindowResize();
+    }
+    if (dropdownEditing) {
+      Blockly.DropDownDiv.repositionForWindowResize();
+    }
+  } else {
+    Blockly.hideChaff(false);
+  }
   if (this.flyout_) {
     // No toolbox, resize flyout.
     this.flyout_.reflow();

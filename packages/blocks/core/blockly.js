@@ -658,7 +658,15 @@ Blockly.hideChaffOnResize = function(opt_allowToolbox) {
   var ddOwner = Blockly.DropDownDiv && Blockly.DropDownDiv.owner_;
   var keepNumberPad = ddOwner && Blockly.FieldNumber &&
       (ddOwner instanceof Blockly.FieldNumber);
-  if (!keepNumberPad) {
+  var active = document.activeElement;
+  var dd = Blockly.DropDownDiv;
+  var keepSearch = dd && dd.owner_ && active &&
+      (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') &&
+      dd.DIV_ && dd.DIV_.contains(active);
+  if (keepSearch) {
+    // 可搜索下拉框里正在输入时，软键盘引起的 resize 只重新定位（GANDI-898）。
+    dd.repositionForWindowResize();
+  } else if (!keepNumberPad) {
     Blockly.DropDownDiv.hideWithoutAnimation();
   }
   if (!opt_allowToolbox) {

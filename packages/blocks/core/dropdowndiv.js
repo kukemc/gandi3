@@ -234,6 +234,7 @@ Blockly.DropDownDiv.showPositionedByBlock = function(owner, block,
 Blockly.DropDownDiv.show = function(owner, primaryX, primaryY, secondaryX, secondaryY, opt_onHide) {
   Blockly.DropDownDiv.owner_ = owner;
   Blockly.DropDownDiv.onHide_ = opt_onHide;
+  Blockly.DropDownDiv.position_ = [primaryX, primaryY, secondaryX, secondaryY];
   var div = Blockly.DropDownDiv.DIV_;
   var metrics = Blockly.DropDownDiv.getPositionMetrics(primaryX, primaryY, secondaryX, secondaryY);
   // Update arrow CSS
@@ -394,6 +395,28 @@ Blockly.DropDownDiv.getPositionMetrics = function(primaryX, primaryY, secondaryX
     arrowY: arrowY,
     arrowAtTop: !renderedSecondary
   };
+};
+
+/**
+ * Reposition an open drop-down without replacing its input or losing focus.
+ */
+Blockly.DropDownDiv.repositionForWindowResize = function() {
+  var owner = Blockly.DropDownDiv.owner_;
+  var pos = Blockly.DropDownDiv.position_;
+  if (!owner || !pos || Blockly.DropDownDiv.DIV_.style.opacity === '0') {
+    return;
+  }
+  var field = owner;
+  if (field.sourceBlock_ && field.fieldGroup_ && field.size_) {
+    var ctm = field.fieldGroup_.getScreenCTM();
+    if (ctm) {
+      var scale = field.sourceBlock_.workspace.scale;
+      var x = ctm.e + field.size_.width * scale / 2;
+      pos = [x, ctm.f + field.size_.height * scale, x, ctm.f];
+    }
+  }
+  Blockly.DropDownDiv.show(owner, pos[0], pos[1], pos[2], pos[3],
+      Blockly.DropDownDiv.onHide_);
 };
 
 /**
