@@ -1035,11 +1035,27 @@ Blockly.BlockDragger.prototype.endBlockDrag = function(e, currentDragDeltaXY, ch
         Blockly.CommentContent.acceptBlock(onComment, this.draggingBlock_,
             e.clientX, e.clientY)) {
       // 收下了:积木回原位,别真的挪过去。
-      this.draggingBlock_.moveOffDragSurface_(this.startXY_);
-      this.draggingBlock_.setMouseThroughStyle(false);
+      var commentBlock = this.draggingBlock_;
+      var commentWorkspace = this.workspace_;
+      commentBlock.moveOffDragSurface_(this.startXY_);
+      commentBlock.setMouseThroughStyle(false);
+      commentBlock.setDeleteStyle(false);
+      commentBlock.setDragging(false);
+      this.dragIcons_(new goog.math.Coordinate(0, 0));
+      this.dragIconData_ = [];
       Blockly.BlockAnimations.disconnectUiStop();
+      commentWorkspace.setDraggingBlock(false);
+      if (commentWorkspace.highlightFrameForBlock) {
+        commentWorkspace.highlightFrameForBlock(null);
+      }
+      var commentDragToolbox = commentWorkspace.getToolbox();
+      if (commentDragToolbox) {
+        commentDragToolbox.removeStyle('blocklyToolboxDelete');
+        commentDragToolbox.removeStyle('blocklyToolboxGrab');
+        commentDragToolbox.removeStyle('dragStartInWorkspace');
+      }
       this.fireEndDragEvent_(false);
-      this.workspace_.setResizesEnabled(true);
+      commentWorkspace.setResizesEnabled(true);
       Blockly.Events.setGroup(false);
       return;
     }
