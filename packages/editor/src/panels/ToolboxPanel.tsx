@@ -1288,7 +1288,8 @@ const ToolboxPanel: React.FC<{
         const scale = PALETTE_SCALE * uiBlockScale();
         const flyout = ws.getFlyout?.();
         if (flyout?.workspace_) flyout.workspace_.scale = scale;
-        ws.setScale(scale);
+        // 软键盘弹出也会触发自动缩放，保留其他工作区中正在编辑的输入框。
+        ws.setScale(scale, true);
         applyStripWidth(ws, host.current?.parentElement);
         measureNow.current();
         // 条宽变了，积木列表要从新的位置排
