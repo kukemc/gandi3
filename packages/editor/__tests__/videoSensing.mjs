@@ -279,6 +279,46 @@ test('stopping releases the camera and green flag restores the saved video state
     assert.equal(live(f.env),0,'a camera turned off by a block stays off');
 });
 
+test('restoring a cached page reopens only a camera that pagehide released',async t=>{
+    const f=await fixture(t);
+    const ext=await f.add();
+    ext.videoToggle({VIDEO_STATE:'on-flipped'});await settle();
+
+    const hideAndShow=async()=>{
+        window.dispatchEvent(Object.assign(new Event('pagehide'),{persisted:true}));
+        assert.equal(live(f.env),0);
+        window.dispatchEvent(Object.assign(new Event('pageshow'),{persisted:true}));
+        await settle();await settle();
+    };
+
+    await hideAndShow();
+    assert.equal(f.env.calls.length,2);
+    assert.equal(live(f.env),1,'returning to the page restores a camera released by pagehide');
+    assert.equal(f.video.mirror,false);
+
+    f.vm.stopAll();
+    f.installation.suspend();
+    assert.equal(live(f.env),0);
+    await hideAndShow();
+    assert.equal(f.env.calls.length,2,'returning to the page does not reopen a stopped camera');
+    assert.equal(live(f.env),0);
+    assert.equal(f.video.videoReady,false);
+
+    f.vm.greenFlag();await settle();await settle();
+    assert.equal(f.env.calls.length,3);
+    assert.equal(live(f.env),1,'green flag still restores the camera after Stop');
+
+    window.dispatchEvent(Object.assign(new Event('pagehide'),{persisted:true}));
+    await f.vm.loadProject(f.empty);
+    await f.add();
+    f.vm.runtime.extensionInstances.videoSensing.videoToggle({VIDEO_STATE:'off'});
+    const calls=f.env.calls.length;
+    window.dispatchEvent(Object.assign(new Event('pageshow'),{persisted:true}));
+    await settle();await settle();
+    assert.equal(f.env.calls.length,calls);
+    assert.equal(live(f.env),0);
+});
+
 test('unloading a project releases camera and renderer resources; saved projects restore their state',async t=>{
     const f=await fixture(t);
     const old=await f.add();

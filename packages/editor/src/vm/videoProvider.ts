@@ -211,27 +211,43 @@ export const installVideoProvider = (
     const runtime = vm.runtime;
     const device = runtime.ioDevices.video;
     let suspended = false;
+    let pageHidden = false;
     const provider: BrowserVideoProvider = new BrowserVideoProvider(onError, () => device.disableVideo());
     vm.setVideoProvider(provider);
 
-    const restore = (): void => {
-        if (!suspended) return;
-        suspended = false;
+    const restoreVideo = (): void => {
         const extension = runtime.extensionInstances?.videoSensing;
         if (extension && typeof extension.updateVideoDisplay === 'function') {
             extension.updateVideoDisplay();
         }
     };
-    const suspend = (): void => {
-        if (provider.active) suspended = true;
+    const releaseCamera = (): void => {
         if (provider.active || device._renderPreviewFrame) device.disableVideo();
+    };
+    const restore = (): void => {
+        if (!suspended && !pageHidden) return;
+        suspended = false;
+        pageHidden = false;
+        restoreVideo();
+    };
+    const suspend = (): void => {
+        if (provider.active || pageHidden) suspended = true;
+        pageHidden = false;
+        releaseCamera();
     };
     const reset = (): void => {
         suspended = false;
+        pageHidden = false;
     };
-    const pageHide = (): void => suspend();
+    const pageHide = (): void => {
+        if (provider.active) pageHidden = true;
+        releaseCamera();
+    };
     const pageShow = (event: PageTransitionEvent): void => {
-        if (event.persisted) restore();
+        if (!event.persisted) return;
+        const restorePageCamera = pageHidden && !suspended;
+        pageHidden = false;
+        if (restorePageCamera) restoreVideo();
     };
 
     runtime.on('PROJECT_START', restore);
@@ -251,6 +267,7 @@ export const installVideoProvider = (
                 window.removeEventListener('pagehide', pageHide);
                 window.removeEventListener('pageshow', pageShow);
             }
+            reset();
             device.release();
             provider.dispose();
         }
