@@ -424,11 +424,13 @@ if (require.main === module) {
         t.end();
     });
 
-    test('自制积木里放了滑行：滑行会让出，照旧是生成器，但不走兼容层', async t => {
+    test('自制积木里放了滑行：warp 下可跑完的自制积木内联进调用处，不走兼容层', async t => {
         const sources = await compiledSources(procProject(true));
         const all = sources.map(s => s.factory).join('\n');
         t.notMatch(all, /getOpcodeFunction\("motion_glidesecstoxy"\)/);
-        t.ok(sources.some(s => s.procedure && s.yields), '自制积木是生成器');
+        t.equal(sources.filter(s => s.procedure).length, 0, '自制积木全部内联');
+        const entry = sources.find(s => !s.procedure).factory;
+        t.match(entry, /new globalState\.Timer\(\)/, '滑行内联为计时循环');
         t.end();
     });
 
