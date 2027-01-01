@@ -48,7 +48,7 @@ const SceneSwitcher: React.FC = () => {
             label: sceneLabel(scene.name),
             // ✓ 标的是「你在改哪个」；舞台在演别的那一项右边写一句，两种身份一眼分得开
             icon: scene.isEditing ? '✓' : undefined,
-            hint: scene.isCurrent && !scene.isEditing ? t('舞台运行中') : (scene.isEntry ? t('入口') : undefined),
+            hint: scene.isCurrent && !scene.isEditing ? t('舞台显示') : (scene.isEntry ? t('入口') : undefined),
             onClick: () => switchScene(scene.id)
         }));
         items.push(
@@ -99,7 +99,7 @@ const SceneSwitcher: React.FC = () => {
                 <button
                     type="button"
                     className="scene-switcher-stage"
-                    title={t('舞台正在运行「{name}」，当前编辑「{name2}」。点击切换到该场景。', {name: sceneLabel(playing.name), name2: sceneLabel(current.name)})}
+                    title={t('舞台正在显示「{name}」，当前编辑「{name2}」。点击切换到该场景。', {name: sceneLabel(playing.name), name2: sceneLabel(current.name)})}
                     onClick={followStage}
                 >{t('舞台：{name}', {name: sceneLabel(playing.name)})}</button>
             ) : null}

@@ -287,8 +287,8 @@ const SceneCard: React.FC<{
                     <span
                         className={`sc-role${scene.isEditing ? ' is-editing' : ''}`}
                         title={scene.isEditing && scene.isCurrent ?
-                            t('正在编辑此场景，舞台同时运行该场景') :
-                            (scene.isEditing ? t('正在编辑此场景') : t('舞台正在运行此场景'))}
+                            t('正在编辑此场景，舞台同时显示该场景') :
+                            (scene.isEditing ? t('正在编辑此场景') : t('舞台正在显示此场景'))}
                     >{role}</span>
                 ) : null}
             </div>
@@ -714,7 +714,7 @@ const ScenesPanel: React.FC = () => {
     const idleCount = scenes.filter(s =>
         s.state === 'dormant' && !s.foreground && !s.isEntry && s.threadCount === 0).length;
     const canUnload = supportsUnload();
-    // 舞台演的和正在编辑的不是同一个时，顶上那行说一句；一致时一个字都不占。
+    // 舞台上显示的场景可以和编辑器不同；这里只指出显示的是哪个场景，是否在运行看运行状态。
     const stagePlaying = scenes.find(s => s.isCurrent && !s.isEditing) ?? null;
     /*
      * 多场景作品要常驻一句「这个文件在别处只剩入口场景」。
@@ -736,7 +736,7 @@ const ScenesPanel: React.FC = () => {
                     <button
                         type="button"
                         className="sc-proc-follow"
-                        title={t('舞台正在运行「{name}」，编辑器位于其他场景', {name: sceneLabel(stagePlaying.name)})}
+                        title={t('舞台正在显示「{name}」，编辑器位于其他场景', {name: sceneLabel(stagePlaying.name)})}
                         onClick={() => switchScene(stagePlaying.id)}
                     >{t('舞台：{name}', {name: sceneLabel(stagePlaying.name)})}</button>
                 ) : null}

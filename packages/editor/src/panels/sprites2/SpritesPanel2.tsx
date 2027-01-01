@@ -110,7 +110,7 @@ const SpritesPanel2: React.FC = () => {
                 {/* 舞台演的和正在编辑的不是同一个场景时，贴着左下角的一小枚；一致时不在 DOM 里。 */}
                 {x.stagePlaying ? (
                     <div className="sp2-chip">
-                        <span>{t('舞台正在运行「{name}」', {name: x.stagePlaying.name})}</span>
+                        <span>{t('舞台正在显示「{name}」', {name: x.stagePlaying.name})}</span>
                         <button type="button" onClick={followStage}>{t('跟随')}</button>
                     </div>
                 ) : null}

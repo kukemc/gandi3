@@ -1308,7 +1308,7 @@ const SpritesPanel: React.FC = () => {
                   */}
                 {stagePlaying ? (
                     <div className="sx-stage-chip">
-                        <span className="sx-stage-chip-text">{i18nT('舞台正在运行「{name}」', {name: stagePlaying.name})}</span>
+                        <span className="sx-stage-chip-text">{i18nT('舞台正在显示「{name}」', {name: stagePlaying.name})}</span>
                         <button
                             type="button"
                             className="sx-stage-chip-go"
