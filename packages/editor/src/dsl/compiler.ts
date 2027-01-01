@@ -463,7 +463,11 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
         if (isReference(item) && item.forced) {
             // Boolean(x)：标记跟着降级出来的那块积木走
             const lowered = lowerValue({...item, forced: undefined}, field);
-            return isCall(lowered) ? {...lowered, forced: true} : lowered;
+            if (!isCall(lowered)) return lowered;
+            const forced = {...lowered, forced: true};
+            const recorded = dynamicLowering.get(lowered);
+            if (recorded) dynamicLowering.set(forced, {...recorded, original: {...recorded.original, forced: true}});
+            return forced;
         }
         if (isReference(item)) {
             if (item.reference === '_') return field ? null : EMPTY;
@@ -766,8 +770,10 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
         return {...item, positions: canonical.map(name => positions[order.indexOf(name)]),
             ...(item.argumentSpans ? {argumentSpans: canonical.map(name => item.argumentSpans![order.indexOf(name)])} : {})};
     };
+    // 父积木会先降级嵌套的动态积木；保留原文和当时的形参，等确定原积木后再按正确的变体降级
+    const dynamicLowering = new WeakMap<Call, {original: Call; parameters: Map<string, {type: string; name: string; label?: string; id?: string}> | null; variant?: unknown}>();
     /** asReporter：这次调用写在输入里（当值用），不是单独一句 */
-    const lowerCall = (item: Call, asReporter = false): Call => {
+    const lowerCall = (item: Call, asReporter = false, context?: {old?: VmBlock}): Call => {
         if (item.opcode === 'data_set') return lowerCall({...item, opcode: 'data_setvariableto'});
         if (item.opcode === 'data_change') return lowerCall({...item, opcode: 'data_changevariableby'});
         // operator.add(a, b, c, ...) 是 operator.arithmetic(a, "+", b, "+", c, ...) 的写法（混合运算符仍写 operator.arithmetic）
@@ -825,7 +831,19 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                     // C 口写成带形参的回调 `(j) => { ... }`：形参是这个口的积木堆参数，编这个口时再绑定
                     [names[index] ?? `arg${index + 1}`, isLambda(arg) ? arg : lowerValue(arg)]))}};
         }
-        const spec = schema[item.opcode];
+        let spec = schema[item.opcode];
+        const dynamic = !!spec?.dynamicVariants?.length;
+        const previous = dynamic ? dynamicLowering.get(item) : undefined;
+        let dynamicRecord: {original: Call; parameters: typeof activeParameters; variant?: unknown} | undefined;
+        if (spec && dynamic) {
+            const anchored = anchorFor(item, item.opcode);
+            const old = context ? context.old : anchored ? blocks[anchored] : undefined;
+            const chosen = chooseDynamicVariant(item, spec, old);
+            if (chosen.variant) spec = variantSpec(spec, chosen.variant);
+            else if (chosen.keepInfo) spec = specFromBlockInfo(spec, chosen.keepInfo);
+            dynamicRecord = previous ? {...previous, variant: chosen.variant ?? chosen.keepInfo} :
+                {original: item, parameters: activeParameters, variant: chosen.variant ?? chosen.keepInfo};
+        }
         if (spec) item = reorderLegacy(item, spec);
         if (spec) item = structureCall(item, spec);
         const slots = spec?.parameters ?? [...Object.keys(spec?.fields ?? {}), ...Object.keys(spec?.inputs ?? {})];
@@ -839,11 +857,13 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
         Object.entries(item.args).forEach(([key, arg]) => locate(key, arg));
         item.positions?.forEach((arg, index) => locate(slots[index], arg));
         const scope = item.callbackScope;
-        return {...item, args: Object.fromEntries(Object.entries(item.args).map(([key, arg]) =>
+        const lowered: Call = {...item, args: Object.fromEntries(Object.entries(item.args).map(([key, arg]) =>
             [key, scope && key === scope.key ? withParameters(scope.bindings, () => lowerValue(arg, !!spec?.fields[key])) :
                 lowerValue(arg, !!spec?.fields[key])])), positions: item.positions?.map((arg, index) =>
             lowerValue(arg, !!spec?.fields[slots[index]])),
         ...(Object.keys(fieldLocations).length ? {fieldLocations} : {})};
+        if (dynamicRecord) dynamicLowering.set(lowered, dynamicRecord);
+        return lowered;
     };
     const normalize = (call: Call): Call => {
         if (!call.positions) return call;
@@ -1449,7 +1469,27 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
     };
 
     const make = (rawCall: Call, parent: string | null, candidate?: string | null): VmBlock => {
-        const call = normalize(lowerCall(rawCall));
+        const lower = (): Call => {
+            const dynamicBase = schema[rawCall.opcode];
+            if (!dynamicBase?.dynamicVariants?.length) return lowerCall(rawCall);
+            // 先确定原来的积木和对应的变体，再降级参数：字段还是输入取决于这一变体的签名
+            const anchored = anchorFor(rawCall, rawCall.opcode);
+            const existingId = anchored ?? (candidate && anchoredIds.has(candidate) ? undefined : candidate);
+            const previous = existingId && blocks[existingId]?.opcode === rawCall.opcode && !used.has(existingId) ?
+                blocks[existingId] : undefined;
+            const recorded = dynamicLowering.get(rawCall);
+            if (recorded) {
+                const chosen = chooseDynamicVariant(recorded.original, dynamicBase, previous);
+                if ((chosen.variant ?? chosen.keepInfo) !== recorded.variant) {
+                    const parameters = activeParameters;
+                    activeParameters = recorded.parameters;
+                    try { return lowerCall(recorded.original, false, {old: previous}); }
+                    finally { activeParameters = parameters; }
+                }
+            }
+            return lowerCall(rawCall, false, {old: previous});
+        };
+        const call = normalize(lower());
         const id = pick(call.opcode, anchorFor(rawCall, call.opcode) ?? (candidate && anchoredIds.has(candidate) ? null : candidate));
         used.add(id);
         locations.set(id, rawCall);

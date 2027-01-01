@@ -140,6 +140,7 @@ const run = async (name, definitions, cases) => {
         const files = new VirtualFiles(() => vmProjectSources(vm, {schema}));
         activeFiles = files;
         const sprite = vm.runtime.targets.find(t => t.isOriginal && !t.isStage);
+        if (name === 'unquoted dropdowns on earlier variants') sprite.lookupOrCreateList('out', 'out');
         const page = async () => {
             const entry = (await files.list()).find(f => f.id.startsWith('blocks:' + sprite.id + ':'));
             assert.ok(entry);
@@ -157,6 +158,11 @@ const run = async (name, definitions, cases) => {
             const find = blocks => Object.values(blocks).filter(b => b.opcode === 'GandiPython_' + item.definition.opcode && !b.shadow);
             const saved = find(sprite.blocks._blocks);
             assert.equal(saved.length, 1, item.call);
+            if (name === 'unquoted dropdowns on earlier variants') {
+                const key = item.definition === listing ? 'LSTRET' : 'ARG_items';
+                assert.equal(saved[0].fields[key]?.value, 'out', item.call);
+                assert.equal(saved[0].inputs[key], undefined, item.call);
+            }
             const palette = category().blocks.find(b => b.info &&
                 b.info.opcode === item.definition.opcode &&
                 b.info.extra?.FILE === item.definition.extra?.FILE &&
@@ -197,6 +203,13 @@ await run('multiple variants', [genericCommand, genericReporter, reporter, boole
     {definition: noArgs, call: 'GandiPython.runPythonAndReturn({ METHOD: "nothing", FILE: "typed.py" })'},
     {definition: genericCommand, call: 'GandiPython.runPython({ METHOD: "f", FILE: "hash.py", ARGS: "[]" })'},
     {definition: genericReporter, call: 'GandiPython.runPythonAndReturn({ METHOD: "f", FILE: "hash.py", ARGS: "[]" })'}
+]);
+
+// 带下拉字段的变体排在前面，最后注册的变体没有这些字段
+await run('unquoted dropdowns on earlier variants', [genericCommand, genericReporter, listing, typed, command, reporter], [
+    {definition: listing, call: 'GandiPython.runPython({ METHOD: "collect", FILE: "other.py", LSTRET: out })'},
+    {definition: listing, call: 'GandiPython.runPython({ LSTRET: out })'},
+    {definition: typed, call: 'GandiPython.runPythonAndReturn({ ARG_number: 2, ARG_flag: true, ARG_items: out })'}
 ]);
 
 await run('single registered dynamic block', [reporter, command], [

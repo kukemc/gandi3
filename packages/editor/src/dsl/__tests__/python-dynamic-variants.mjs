@@ -387,4 +387,66 @@ test('parent slot checks use the existing child variant', () => {
     }
 });
 
+test('unquoted dropdown values are lowered according to the selected dynamic variant', () => {
+    const list = {type: 'string', menu: 'LIST_MENU'};
+    const collect = generated('runPython', 'command', 'lists.py', 'collect', {}, {LSTRET: list});
+    const store = generated('runPython', 'command', 'lists.py', 'store', {}, {ARG_items: list});
+    const lastCommand = generated('runPython', 'command', 'lists.py', 'plain', {path: 'str'});
+    const firstReporter = generated('runPythonAndReturn', 'reporter', 'lists.py', 'lookup', {text: 'str'}, {ARG_items: list});
+    const lastReporter = generated('runPythonAndReturn', 'reporter', 'lists.py', 'echo', {text: 'str'}, {ARG_items: {type: 'string', defaultValue: ''}});
+    const stale = generated('runPython', 'command', 'lists.py', 'removed', {}, {LSTRET: list});
+    const schemaFor = blocks => schemaOf([{id: 'GandiPython', blocks,
+        menus: {LIST_MENU: {acceptReporters: false, items: [['out', 'out'], ['second', 'second']]}}}]);
+    const schema = schemaFor([generic('runPython', 'command'), generic('runPythonAndReturn', 'reporter'),
+        collect, store, lastCommand, firstReporter, lastReporter]);
+    assert.equal(schema.GandiPython_runPython.fields.LSTRET, undefined);
+    assert.equal(schema.GandiPython_runPython.fields.ARG_items, undefined);
+    assert.ok(schema.GandiPython_runPythonAndReturn.inputs.ARG_items);
+
+    const variables = {self: {out: {id: 'list-out', type: 'list'}}, stage: {}};
+    const check = (source, key, method, options = {}) => {
+        const result = compile(source, schema, {variables, ...options});
+        const block = pythonBlocks(result.blocks).find(item => infoOf(item)?.extra?.METHOD?.name === method);
+        assert.ok(block, source);
+        assert.equal(block.fields[key]?.value, 'out', source);
+        assert.equal(block.inputs[key], undefined, source);
+        return result;
+    };
+
+    for (const src of [
+        'GandiPython.runPython({ METHOD: "collect", FILE: "lists.py", LSTRET: out });',
+        'GandiPython.runPython({ LSTRET: out });'
+    ]) check(src, 'LSTRET', 'collect');
+    check('GandiPython.runPython({ METHOD: "store", FILE: "lists.py", ARG_items: out });', 'ARG_items', 'store');
+    check('GandiPython.runPython({ ARG_items: out });', 'ARG_items', 'store');
+
+    // 嵌套在其他积木里的子积木
+    check('looks.say(GandiPython.runPythonAndReturn({ METHOD: "lookup", FILE: "lists.py", ARG_text: "a", ARG_items: out }));',
+        'ARG_items', 'lookup');
+    // 同一个参数名在最后注册的变体里是输入：仍然按输入处理
+    const input = compile('looks.say(GandiPython.runPythonAndReturn({ METHOD: "echo", FILE: "lists.py", ARG_text: "a", ARG_items: out }));',
+        schema, {variables});
+    const [echo] = pythonBlocks(input.blocks);
+    assert.equal(echo.fields.ARG_items, undefined);
+    assert.equal(input.blocks[echo.inputs.ARG_items.block].opcode, 'data_listcontents');
+
+    // 改写原积木、省略 METHOD / FILE
+    const created = compile('GandiPython.runPython({ METHOD: "collect", FILE: "lists.py", LSTRET: "second" });', schema);
+    const [original] = pythonBlocks(created.blocks);
+    const rewritten = check('GandiPython.runPython({ LSTRET: out });', 'LSTRET', 'collect', {baseBlocks: created.blocks});
+    assert.ok(rewritten.blocks[original.id]);
+
+    // 嵌套的旧积木没有写选择符：按它原来的变体降级
+    const nested = compile('looks.say(GandiPython.runPythonAndReturn({ METHOD: "lookup", FILE: "lists.py", ARG_text: "a", ARG_items: "second" }));', schema);
+    const nestedResult = check('looks.say(GandiPython.runPythonAndReturn({ ARG_text: "a", ARG_items: out }));',
+        'ARG_items', 'lookup', {baseBlocks: nested.blocks});
+    assert.ok(nestedResult.blocks[pythonBlocks(nested.blocks)[0].id]);
+
+    // 定义已删除的旧积木仍按它自己保存的签名处理
+    const beforeRemoval = schemaFor([generic('runPython', 'command'), stale, lastCommand]);
+    const old = compile('GandiPython.runPython({ METHOD: "removed", FILE: "lists.py", LSTRET: "second" });', beforeRemoval);
+    check('GandiPython.runPython({ METHOD: "removed", FILE: "lists.py", LSTRET: out });', 'LSTRET', 'removed',
+        {baseBlocks: old.blocks});
+});
+
 console.log(`python dynamic variants: ${passed} passed`);
