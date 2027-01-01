@@ -8,6 +8,7 @@ import {t} from '@/i18n';
 import {useDock} from '@/dock/DockContext';
 import LiveDemo, {isGalleryKind, SceneDemo, takeOrigin} from './live';
 import {STEPS, type TourStep} from './steps';
+import {automaticTourInterrupted, beginAutomaticTour, markTourSeen} from './open';
 import './tour.css';
 
 interface Box {
@@ -162,11 +163,20 @@ const Highlights: React.FC = () => (
  *
  * App 挂载的那一刻面板和积木都还没有：这时候筛步骤，每一步都「找不到目标」，只剩首尾两页。
  */
-const Tour: React.FC<{onClose: () => void}> = ({onClose}) => {
+const Tour: React.FC<{onClose: () => void; automatic?: boolean; onCancel?: () => void}> = ({
+    onClose, automatic = false, onCancel
+}) => {
     const [ready, setReady] = useState(false);
+    const options = useRef({automatic, cancel: onCancel ?? onClose});
+    options.current = {automatic, cancel: onCancel ?? onClose};
     useEffect(() => {
         const since = Date.now();
         const timer = window.setInterval(() => {
+            if (options.current.automatic && automaticTourInterrupted()) {
+                window.clearInterval(timer);
+                options.current.cancel();
+                return;
+            }
             // 加载遮罩还在就再等等：作品没装好时开场，遮罩会盖住引导，用户也看不到要讲的东西。
             // 场景胶囊要等作品装好才画，筛步骤时它不在，这一步就丢了；等一会儿，等不到才算没有。
             if (document.querySelector('.dock-tab[data-panel-id="blocks"]') &&
@@ -174,6 +184,11 @@ const Tour: React.FC<{onClose: () => void}> = ({onClose}) => {
                 !document.querySelector('.loader-inner') &&
                 (document.querySelector('.scene-switcher') || Date.now() - since > 8000)) {
                 window.clearInterval(timer);
+                if (options.current.automatic && !beginAutomaticTour()) {
+                    options.current.cancel();
+                    return;
+                }
+                if (!options.current.automatic) markTourSeen();
                 setReady(true);
             }
         }, 200);

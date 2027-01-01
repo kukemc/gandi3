@@ -123,7 +123,7 @@ import './theme.css';
 import '@/input/autosave';
 import {t as i18nT, tm} from '@/i18n';
 import Tour from '@/tour/Tour';
-import {markTourSeen, onOpenTour, shouldShowTour} from '@/tour/open';
+import {isAutomaticTour, markTourSeen, onOpenTour, shouldShowTour} from '@/tour/open';
 import AnnouncementDialog from '@/announcements/AnnouncementDialog';
 import {
     type Announcement,
@@ -232,7 +232,8 @@ const App: React.FC = () => {
     const [trashOpen, setTrashOpen] = useState(false);
     // 第一次进来时的新手引导；设置里能再看一遍。
     const [tourOpen, setTourOpen] = useState(shouldShowTour);
-    useEffect(() => onOpenTour(() => setTourOpen(true)), []);
+    const [automaticTour, setAutomaticTour] = useState(isAutomaticTour);
+    useEffect(() => onOpenTour(() => { setAutomaticTour(false); setTourOpen(true); }), []);
     const [layoutIds, setLayoutIds] = useState<string[]>(() => panelsIn(DEFAULT_LAYOUT));
     const {targets, editingTargetId} = useTargets();
     /*
@@ -869,7 +870,7 @@ const App: React.FC = () => {
             <Toasts />
             {/* 桌面版：后台发现新版本时弹更新窗口（只有桌面宿主给了 desktopUpdate 才会出现） */}
             <DesktopUpdatePrompt />
-            {tourOpen ? <Tour onClose={() => { markTourSeen(); setTourOpen(false); }} /> : null}
+            {tourOpen ? <Tour automatic={automaticTour} onCancel={() => setTourOpen(false)} onClose={() => { markTourSeen(); setTourOpen(false); }} /> : null}
             {notice ? (
                 <AnnouncementDialog
                     items={notice.items}

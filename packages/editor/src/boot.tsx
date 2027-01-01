@@ -1,5 +1,6 @@
 import './bufferShim';
 import './uuidShim';
+import './tour/prepare';
 import {createRoot} from 'react-dom/client';
 import App from './App';
 // 放在 App 之后：它要压过各组件自己的样式（见文件头）。
