@@ -1435,9 +1435,28 @@ class Engine {
          * 会漏进来：从电脑打开、或宿主在刷新后重新交回这份作品，帧率就变回 60。
          * 作品自己写了帧率的，解析配置时会盖掉这个 30。
          */
-        this.vm.setFramerate(LEGACY_FRAMERATE);
-        this.renderer?.setUseHighQualityRender(false);
-        await this.vm.loadProject(buffer);
+        const previousFramerate = this.vm.runtime.frameLoop.framerate;
+        const renderer = this.renderer;
+        const previousHighQualityRender = renderer?.useHighQualityRender;
+        let replaced = false;
+        const markReplaced = (): void => {
+            replaced = true;
+        };
+        // VM 校验通过后才会发出 PROJECT_LOADING 并清除当前作品。
+        this.vm.on('PROJECT_LOADING', markReplaced);
+        try {
+            this.vm.setFramerate(LEGACY_FRAMERATE);
+            renderer?.setUseHighQualityRender(false);
+            await this.vm.loadProject(buffer);
+        } catch (error) {
+            if (!replaced) {
+                this.vm.setFramerate(previousFramerate);
+                renderer?.setUseHighQualityRender(previousHighQualityRender);
+            }
+            throw error;
+        } finally {
+            this.vm.off('PROJECT_LOADING', markReplaced);
+        }
         this.noticeAutoRenamed();
         this.noticeRepairs();
         this.start();
