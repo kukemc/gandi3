@@ -34,6 +34,7 @@ import {attachKeyboardInput, attachStageInput} from '@/stage/stageInput';
 import {isPlayerOnly, isStageFullscreen} from '@/stage/fullscreen';
 import {attachOverlays} from '@/stage/stageOverlays';
 import {getSettings} from '@/settings';
+import {bindExecutionGlowRuntime} from '@/blocks/executionGlow';
 import {clientBridge} from '@/client/mode';
 import {toast} from '@/ui/toast';
 import {playThemeSound} from '@/themes/sounds';
@@ -211,6 +212,7 @@ class Engine {
 
     constructor() {
         this.vm = new VM();
+        bindExecutionGlowRuntime(this.vm.runtime);
         // 作品打开、扩展装上之后，把「高清画布」再说给画布类扩展听一遍：作品自己带着这个
         // 开关时渲染器在加载时就开了，而扩展是之后才装上的，它并不知道。
         watchHqForCanvasExtensions(this.vm);

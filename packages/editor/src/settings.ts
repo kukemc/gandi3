@@ -110,6 +110,8 @@ export interface Settings {
     blockConnectSound: boolean;
     /** 积木被删掉时的那一声。 */
     blockDeleteSound: boolean;
+    /** 脚本运行时的黄色发光和单块运行高亮。关掉可减少运行时的更新与绘制。 */
+    blockExecutionGlow: boolean;
     /**
      * 文本参数太长时只显示前面一段加省略号（只截显示，值不变；鼠标停上去看全文）。
      * 关掉就按全文画，积木会横着变长。见 blocks/blockTruncate.ts。
@@ -404,6 +406,7 @@ const DEFAULTS: Settings = {
     stageDoubleClickSelects: true,
     blockConnectSound: true,
     blockDeleteSound: true,
+    blockExecutionGlow: true,
     cliStatusText: true,
     cliSpriteFlash: true,
     cliBlockMagic: true,
@@ -486,6 +489,7 @@ const read = (): Settings => {
             }
             return {...DEFAULTS, ...parsed, paintNudgeStep: normalizePaintNudgeStep(parsed.paintNudgeStep),
                 paintScaleStrokes: parsed.paintScaleStrokes === true,
+                blockExecutionGlow: parsed.blockExecutionGlow !== false,
                 toolboxGiveWay: parsed.toolboxGiveWay !== false,
                 dockedStageCollapseSide: parsed.dockedStageCollapseSide !== false,
                 lockedFloatTitlebar: parsed.lockedFloatTitlebar === true,

@@ -20,6 +20,8 @@ import CustomBlockDialog from '@/blocks/CustomBlockDialog';
 import {installDragBridge, registerWorkspace} from '@/blocks/dragBridge';
 import {restyleStackGlow} from '@/blocks/stackGlow';
 import {syncStackGlow} from '@/blocks/syncStackGlow';
+import {applyExecutionGlowEvent, registerExecutionGlowWorkspace} from '@/blocks/executionGlow';
+import type {ExecutionGlowEvent} from '@/blocks/executionGlow';
 import {
     beginViewEdit,
     endViewEdit,
@@ -1813,6 +1815,7 @@ const BlocksPanel: React.FC<{
         let container: HTMLDivElement | null = null;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const glowHandlers: [string, (data: any) => void][] = [];
+        let unregisterExecutionGlow: (() => void) | null = null;
 
         loadBlockly().then(Blockly => {
             if (disposed || !host.current) {
@@ -1922,6 +1925,10 @@ const BlocksPanel: React.FC<{
             installBlockTruncate();
             // 「脚本运行中」那圈黄光换成跟着外形走的细边，见 blocks/stackGlow。
             restyleStackGlow(ws);
+            unregisterExecutionGlow = registerExecutionGlowWorkspace(
+                Blockly, ws, () => workspace.current, engine.vm.runtime,
+                () => targetInAnyScene(targetId)
+            );
             // 双指缩放/平移。Blockly 自己不认多点触控，见 blocks/pinchZoom。
             dropPinch.current?.();
             dropPinch.current = installPinchZoom(ws);
@@ -2917,23 +2924,16 @@ const BlocksPanel: React.FC<{
              * showing its sprite, so each workspace answers for its own and
              * ignores the rest.
              */
-            const glow = (
-                event: string,
-                apply: (workspace: Any, id: string) => void
-            ): void => {
+            const glowEvents: ExecutionGlowEvent[] = [
+                'SCRIPT_GLOW_ON', 'SCRIPT_GLOW_OFF', 'BLOCK_GLOW_ON', 'BLOCK_GLOW_OFF'
+            ];
+            for (const event of glowEvents) {
                 const handler = (data: {id: string}): void => {
-                    const live = workspace.current;
-                    if (live && data?.id && live.getBlockById(data.id)) {
-                        apply(live, data.id);
-                    }
+                    applyExecutionGlowEvent(workspace.current, event, data);
                 };
                 engine.vm.on(event, handler);
                 glowHandlers.push([event, handler]);
-            };
-            glow('SCRIPT_GLOW_ON', (ws, id) => ws.glowStack(id, true));
-            glow('SCRIPT_GLOW_OFF', (ws, id) => ws.glowStack(id, false));
-            glow('BLOCK_GLOW_ON', (ws, id) => ws.glowBlock(id, true));
-            glow('BLOCK_GLOW_OFF', (ws, id) => ws.glowBlock(id, false));
+            }
 
             // The value of a reporter that was clicked, shown in a bubble.
             const onVisualReport = (data: {id: string; value: unknown}): void => {
@@ -2969,6 +2969,7 @@ const BlocksPanel: React.FC<{
             dropPinch.current?.();
             dropPinch.current = null;
             engine.vm.runtime.unwatchTarget(targetId);
+            unregisterExecutionGlow?.();
             for (const [event, handler] of glowHandlers) {
                 engine.vm.off(event, handler);
             }

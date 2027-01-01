@@ -4840,6 +4840,8 @@
   "截图": "Screenshot",
   "截断宽度": "Truncation width",
   "截断过长的文本参数": "Truncate long text inputs",
+  "积木运行效果": "Block execution highlight",
+  "脚本运行时高亮对应的积木；关闭后不再更新和绘制运行高亮，可减少卡顿": "Highlight blocks while their scripts run. Turn off to stop updating and drawing execution highlights, which can reduce lag.",
   "截止": "Cutoff",
   "截止从 300 Hz 逐步升高，形成过门前的扫频声。起音缩短后只剩普通铺底。": "the cutoff climbing from 300 Hz is the riser sweep before a drop. With a short attack it is just an ordinary pad.",
   "截止向左调低会带有模拟音色，不再是红白机风格。": " Lowering the cutoff adds an analog character and no longer sounds like an NES.",

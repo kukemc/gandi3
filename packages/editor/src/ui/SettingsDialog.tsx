@@ -872,6 +872,15 @@ const SettingsDialog: React.FC<{onClose: () => void; initialSection?: Section}> 
                                     />
                                 </Row>
                                 <Row
+                                    label={i18nT('积木运行效果')}
+                                    hint={i18nT('脚本运行时高亮对应的积木；关闭后不再更新和绘制运行高亮，可减少卡顿')}
+                                >
+                                    <Toggle
+                                        on={settings.blockExecutionGlow}
+                                        onChange={on => setSetting('blockExecutionGlow', on)}
+                                    />
+                                </Row>
+                                <Row
                                     label={i18nT('截断过长的文本参数')}
                                     hint={i18nT('只截断显示，参数值不变，指针悬停可查看全文')}
                                 >

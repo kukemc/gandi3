@@ -70,10 +70,11 @@ export const restyleStackGlow = (ws: Any): void => {
     // 跟着积木一起缩放的光晕，包一层把它拨回定值
     if (typeof ws.updateStackGlowScale_ === 'function' && !ws.__gandiGlowScale) {
         ws.__gandiGlowScale = true;
-        const real = ws.updateStackGlowScale_;
         ws.updateStackGlowScale_ = function (this: Any): void {
-            real.call(this);
-            blur.setAttribute('stdDeviation', String(STACK_GLOW_SPREAD));
+            // 这里的光晕跟着积木缩放，值是固定的：不变就不重写，免得滤镜白白重算。
+            if (blur.getAttribute('stdDeviation') !== String(STACK_GLOW_SPREAD)) {
+                blur.setAttribute('stdDeviation', String(STACK_GLOW_SPREAD));
+            }
         };
         ws.updateStackGlowScale_();
     }
