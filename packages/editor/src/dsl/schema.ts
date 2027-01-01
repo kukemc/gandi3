@@ -397,7 +397,8 @@ export const exportSchema = (library: BlockLibrary, extensions: ExtensionInfo[] 
         }
     }
     for (const [opcode, list] of dynamicVariants) {
-        if (list.length > 1 && result[opcode]) result[opcode].dynamicVariants = list;
+        // 只有一个动态积木时也要记录：新建的实例同样需要完整的 mutation.blockInfo
+        if (list.length > 0 && result[opcode]) result[opcode].dynamicVariants = list;
     }
     // 「高级数据结构」自己改 Blockly.Blocks 做的动态参数，getInfo 里只有取不到的 dynamicArgsInfo：并入内置描述表
     return applyMoreDataTypesSchema(result);

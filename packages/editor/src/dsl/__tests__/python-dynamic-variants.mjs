@@ -290,6 +290,69 @@ test('a changed function signature refreshes stored block info', () => {
     assert.deepEqual(Object.keys(result.blocks[original.id].inputs), ['ARG_str4']);
 });
 
+test('an added function argument prints and rewrites with a default slot', () => {
+    const initial = generated('runPython', 'command', 'hash.py', 'save', {path: 'str', omitted: 'str', removed: 'str'});
+    const changed = JSON.parse(JSON.stringify(initial));
+    delete changed.arguments.ARG_removed;
+    changed.arguments.ARG_salt = {type: 'string', defaultValue: 'default salt'};
+    changed.arguments.ARG_count = {type: 'number', defaultValue: 3};
+    changed.arguments.ARG_flag = {type: 'Boolean'};
+    changed.arguments.LSTRET = {type: 'string', menu: 'LIST_MENU'};
+    changed.extra.METHOD.args = [
+        {name: 'path', type: 'str'}, {name: 'omitted', type: 'str'},
+        {name: 'salt', type: 'str'}, {name: 'count', type: 'int'}, {name: 'flag', type: 'bool'}
+    ];
+    const schemaFor = block => schemaOf([{id: 'GandiPython',
+        blocks: [generic('runPython', 'command'), block],
+        menus: {LIST_MENU: {acceptReporters: false, items: [['out', 'out'], ['second', 'second']]}}}]);
+    const before = schemaFor(initial), after = schemaFor(changed);
+    const created = compile('GandiPython.runPython({ METHOD: "save", FILE: "hash.py", ARG_path: "kept", ARG_removed: "old" });', before);
+    const [original] = pythonBlocks(created.blocks);
+    const existing = JSON.parse(JSON.stringify(created.blocks[original.inputs.ARG_path.block]));
+
+    const printed = printDsl(created.blocks, false, created.comments, created.frames, after);
+    assert.doesNotMatch(printed, /ARG_removed/);
+    assert.match(printed, /ARG_path: "kept"/);
+    assert.match(printed, /ARG_salt: "default salt"/);
+    assert.match(printed, /ARG_count: 3/);
+    assert.match(printed, /ARG_flag: _/);
+    assert.match(printed, /LSTRET: "out"/);
+
+    for (const source of [printed, 'GandiPython.runPython({ METHOD: "save", FILE: "hash.py" });']) {
+        const result = compile(source, after, {baseBlocks: created.blocks});
+        const kept = result.blocks[original.id];
+        assert.ok(kept, source);
+        assert.deepEqual(infoOf(kept), changed);
+        assert.deepEqual(kept.inputs.ARG_path, original.inputs.ARG_path);
+        assert.deepEqual(result.blocks[kept.inputs.ARG_path.block], existing);
+        assert.equal(kept.inputs.ARG_removed, undefined);
+        assert.equal(kept.inputs.ARG_omitted, undefined, 'a previously omitted argument stays omitted');
+        const salt = result.blocks[kept.inputs.ARG_salt.block];
+        const count = result.blocks[kept.inputs.ARG_count.block];
+        assert.equal(salt.opcode, 'text');
+        assert.equal(salt.shadow, true);
+        assert.equal(salt.parent, kept.id);
+        assert.equal(salt.fields.TEXT.value, 'default salt');
+        assert.equal(count.opcode, 'math_number');
+        assert.equal(Number(count.fields.NUM.value), 3);
+        assert.deepEqual(kept.inputs.ARG_flag, {name: 'ARG_flag', block: null, shadow: null});
+        assert.equal(kept.fields.LSTRET.value, 'out');
+
+        const againPrinted = printDsl(result.blocks, false, result.comments, result.frames, after);
+        assert.equal(againPrinted, printed);
+        const again = compile(againPrinted, after, {baseBlocks: result.blocks});
+        assert.deepEqual(again.blocks[original.id], kept);
+    }
+
+    // 明确写出的值优先，包括 null（不保留输入）
+    const explicit = compile('GandiPython.runPython({ METHOD: "save", FILE: "hash.py", ARG_salt: "custom", ARG_count: null, LSTRET: "second" });',
+        after, {baseBlocks: created.blocks});
+    const kept = explicit.blocks[original.id];
+    assert.equal(explicit.blocks[kept.inputs.ARG_salt.block].fields.TEXT.value, 'custom');
+    assert.equal(kept.inputs.ARG_count, undefined);
+    assert.equal(kept.fields.LSTRET.value, 'second');
+});
+
 test('parent slot checks use the existing child variant', () => {
     const blocks = [
         generic('runPythonAndReturn', 'reporter'),

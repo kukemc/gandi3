@@ -97,4 +97,42 @@ export const specFromBlockInfo = (base: BlockSpec, info: Any): BlockSpec => {
     return {...base, shape, inputs, fields, parameters};
 };
 
+/** 旧积木的原签名里没有、当前变体新增的参数（含输入和下拉字段互换了形式的参数） */
+export const addedVariantParameters = (old: VmBlock, spec: BlockSpec): string[] => {
+    const info = blockInfoOf(old);
+    const previous: Record<string, unknown> = info?.arguments ?? {};
+    const has = (object: object | undefined, name: string): boolean =>
+        !!object && Object.prototype.hasOwnProperty.call(object, name);
+    const parameters = spec.parameters ?? [...Object.keys(spec.fields), ...Object.keys(spec.inputs)];
+    return parameters.filter(name => {
+        const input = has(spec.inputs, name), field = has(spec.fields, name);
+        if ((input && has(old.inputs, name)) || (!input && field && has(old.fields, name))) return false;
+        if (!has(previous, name)) {
+            // 原签名里就有的子积木堆不重复补
+            if (spec.inputs[name]?.type === 'stack') {
+                const index = name === 'SUBSTACK' ? 1 : Number(name.slice('SUBSTACK'.length));
+                return !(index <= Number(info?.branchCount ?? 0));
+            }
+            return true;
+        }
+        return (input && has(old.fields, name)) || (!input && field && has(old.inputs, name));
+    });
+};
+
+/** 新增参数的默认值，和积木栏里新建这块积木时一样 */
+export const variantDefault = (spec: BlockSpec, name: string, schema: Record<string, BlockSpec>,
+    dynamicOptions?: Record<string, Record<string, string[]>>): string | number | boolean | null => {
+    const input = spec.inputs[name];
+    if (!input) {
+        const field = spec.fields[name];
+        return field?.defaultValue ?? field?.options?.[0] ?? '';
+    }
+    if (input.type === 'boolean' || input.type === 'stack') return null;
+    const opcode = input.shadowOpcode ?? (input.type === 'number' ? 'math_number' : 'text');
+    const fieldName = Object.keys(schema[opcode]?.fields ?? {})[0] ?? (opcode.startsWith('math_') ? 'NUM' : 'TEXT');
+    const options = dynamicOptions?.[opcode]?.[fieldName] ?? schema[opcode]?.fields?.[fieldName]?.options;
+    if (input.defaultValue !== undefined) return input.defaultValue;
+    return options?.[0] ?? (opcode.startsWith('math_') ? 0 : opcode === 'colour_picker' ? '#000000' : '');
+};
+
 export const cloneInfo = (info: Any): Any => JSON.parse(JSON.stringify(info ?? {}));

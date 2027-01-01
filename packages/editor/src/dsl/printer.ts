@@ -3,7 +3,7 @@ import type {BlockSpec, Schema, VariadicGroup, VariadicSlot} from './compiler';
 import coreSchema from './core-schema.json';
 import {callbackLayout, callbackParamName, dynamicShape, firstDynamic, hatLayout, hatParamDefault, mutationMatches, slotName,
     isActorGroup, isShaderVector, variadicOf} from './dynamic';
-import {blockInfoOf, methodNameOf, sameVariant, sameVariantSignature, specFromBlockInfo, variantSpec} from './dynamicVariants';
+import {addedVariantParameters, blockInfoOf, methodNameOf, variantDefault, sameVariant, sameVariantSignature, specFromBlockInfo, variantSpec} from './dynamicVariants';
 import {displaySceneMenuValue, isSceneMenuOpcode, type SceneMenus} from './menuRefs';
 import {parse} from 'acorn';
 import {readProcedureLayout} from './procedureLayout';
@@ -1374,6 +1374,7 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
         // 编回来时才能挑回同一个变体
         let variantSelectors: string[] = [];
         let removedArguments = new Set<string>();
+        const addedArguments = new Map<string, string>();
         const variants = schema[block.opcode]?.dynamicVariants;
         const instanceInfo = variants?.length ? blockInfoOf(block) : null;
         if (variants?.length && instanceInfo) {
@@ -1384,6 +1385,17 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
                 const current = spec;
                 removedArguments = new Set(Object.keys(instanceInfo.arguments ?? {})
                     .filter(name => !current.inputs[name] && !current.fields[name]));
+                // 新增的参数打印出默认值，编回来时积木上会补这个槽
+                for (const name of addedVariantParameters(block, current)) {
+                    const value = variantDefault(current, name, schema);
+                    if (value === null) {
+                        addedArguments.set(name, current.inputs[name]?.type === 'stack' ? '() => {}' : '_');
+                    } else if (typeof value === 'boolean') {
+                        addedArguments.set(name, scalar(current.inputs[name] ? String(value) : value));
+                    } else {
+                        addedArguments.set(name, scalar(value));
+                    }
+                }
             }
             const method = methodNameOf(instanceInfo);
             if (method !== undefined) {
@@ -1417,6 +1429,7 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
             !dynamic?.mutation && actual.every(name => names.includes(name)) &&
             !actual.some(name => block.fields[name] && block.inputs[name]);
         const slot = (name: string): string => {
+            if (addedArguments.has(name)) return addedArguments.get(name)!;
             if (block.fields[name]) return variableField(block, name) ?? scalar(block.fields[name].value);
             const input = block.inputs[name];
             if (!input) return 'null';
@@ -1563,7 +1576,11 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
             return `${opcode}(${guardFirst(parts).join(', ')})`;
         }
         // 扩展后来给积木加的下拉，以前存的积木上没有：排在最后的就不写，编译时没写的字段原样留着
-        const written = positional ? [...names] : actual;
+        const added = [...addedArguments.keys()].filter(name => !actual.includes(name));
+        const written = positional ? [...names] : !added.length ? actual : [
+            ...actual.filter(name => block.fields[name]), ...added.filter(name => !spec!.inputs[name]),
+            ...actual.filter(name => !block.fields[name]), ...added.filter(name => spec!.inputs[name])
+        ];
         while (positional && written.length && spec.fields[written[written.length - 1]] && !block.fields[written[written.length - 1]] &&
             !block.inputs[written[written.length - 1]]) written.pop();
         const args = [...variantSelectors, ...written.filter(name => !variantSelectors.length ||

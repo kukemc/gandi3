@@ -4,7 +4,7 @@ import {argumentKind, COLOUR_ARGUMENT_DEFAULT, displayOpcode, inferShadow, isArg
 import coreSchema from './core-schema.json';
 import {callbackLayout, callbackParamName, dynamicShape, groupSlotPattern, hatLayout, hatParamDefault, mutationMatches, slotName,
     isActorGroup, isShaderVector, variadicOf, type CallbackLayout} from './dynamic';
-import {blockInfoOf, cloneInfo, fileNameOf, methodNameOf, sameVariant, sameVariantSignature, specFromBlockInfo, variantSpec,
+import {addedVariantParameters, blockInfoOf, cloneInfo, fileNameOf, variantDefault, methodNameOf, sameVariant, sameVariantSignature, specFromBlockInfo, variantSpec,
     type DynamicVariant} from './dynamicVariants';
 import {placeCompiled} from './layout';
 import {procedureLayout, readProcedureLayout, type ProcedureRow} from './procedureLayout';
@@ -2421,6 +2421,29 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
             // 旧积木上没有 mutation、下面也确实不能接积木（积木库读不到 hasnext 就当 false）：不添
             if (!(old && !old.mutation && hasnext === 'false')) {
                 block.mutation = {...block.mutation, tagName: 'mutation', children: [], hasnext};
+            }
+        }
+        if (spec && old && variantSwitch) {
+            // 换成另一个变体或同一函数新增了参数：补上新参数的默认输入 / 字段，原有参数不动
+            for (const name of addedVariantParameters(old, spec)) {
+                if (hasOwn(call.args, name) || hasOwn(block.inputs, name) || hasOwn(block.fields, name)) continue;
+                const input = spec.inputs[name];
+                const value = variantDefault(spec, name, schema, options.dynamicOptions);
+                if (!input) {
+                    setOwn(block.fields, name, {name, value: value ?? ''});
+                } else if (input.type === 'boolean' || input.type === 'stack') {
+                    setOwn(block.inputs, name, {name, block: null, shadow: null});
+                } else {
+                    const opcode = input.shadowOpcode ?? (input.type === 'number' ? 'math_number' : 'text');
+                    const fieldName = Object.keys(schema[opcode]?.fields ?? {})[0] ?? (opcode.startsWith('math_') ? 'NUM' : 'TEXT');
+                    const shadowId = pick(opcode);
+                    const shadowValue = value === null ? '' : opcode.startsWith('math_') ? String(value) : value;
+                    blocks[shadowId] = {id: shadowId, opcode, parent: id, next: null, inputs: {},
+                        fields: input.binder ? {} : {[fieldName]: {name: fieldName, value: shadowValue}},
+                        shadow: true, topLevel: false};
+                    used.add(shadowId);
+                    setOwn(block.inputs, name, {name, block: shadowId, shadow: shadowId});
+                }
             }
         }
         if (spec) {
