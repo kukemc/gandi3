@@ -1427,6 +1427,16 @@ class Engine {
         // which is what makes a big one open at once instead of appearing to
         // hang; 2.0 offers the same thing as a setting.
         this.vm.asyncLoadingProjectAssetsSupported = getSettings().asyncAssets;
+        /*
+         * 和 loadProject 一样，打开之前先回到 30 帧、关掉高清画布。
+         *
+         * 配置注释只写和存储默认值不同的项，而帧率的存储默认值是 30。3.0 作品把帧率
+         * 设成 30 时，注释里就没有 framerate。这里若不先回到 30，开机空作品留下的 60
+         * 会漏进来：从电脑打开、或宿主在刷新后重新交回这份作品，帧率就变回 60。
+         * 作品自己写了帧率的，解析配置时会盖掉这个 30。
+         */
+        this.vm.setFramerate(LEGACY_FRAMERATE);
+        this.renderer?.setUseHighQualityRender(false);
         await this.vm.loadProject(buffer);
         this.noticeAutoRenamed();
         this.noticeRepairs();

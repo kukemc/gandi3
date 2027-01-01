@@ -118,3 +118,23 @@ test('老作品里存的 miscLimits 不会被带回来', t => {
         t.end();
     });
 });
+
+test('GANDI-947: 帧率设成 30 也会写进配置注释', async t => {
+    const project = readFileToBuffer(path.resolve(__dirname, '../fixtures/tw-stored-settings/no-comment.sb3'));
+    const vm = makeVM();
+    await vm.loadProject(project);
+    vm.setFramerate(60);
+    vm.setFramerate(30);
+    vm.storeProjectOptions();
+    const comment = vm.runtime.findProjectOptionsComment();
+    t.ok(comment, '保存后有配置注释');
+    t.match(comment.text, /"framerate":30/, '30 帧被写明，不再因为等于存储默认值而省略');
+
+    // 打开路径如果还停在上一个作品的 60（从电脑打开以前不会先回到 30），也要读回 30
+    const saved = vm.toJSON();
+    const next = makeVM();
+    next.setFramerate(60);
+    await next.loadProject(saved);
+    t.equal(next.runtime.frameLoop.framerate, 30);
+    t.end();
+});
