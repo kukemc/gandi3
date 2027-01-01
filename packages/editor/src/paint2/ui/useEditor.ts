@@ -697,6 +697,26 @@ export const useEditor = (initial?: Doc) => {
     const editingRef = useRef<NodeId | null>(null);
     /** 开始改字时撤销栈有多长：新建的空文字块被丢掉时，把这期间属性栏记下的步骤一起撤掉。 */
     const editUndoDepth = useRef(0);
+    /** 开始改字时撤销栈顶上那一步：栈满了会从底下挤掉旧步骤，光看长度对不准，靠它找回起点。 */
+    const editUndoTop = useRef<unknown>(null);
+    const markEditUndo = (): void => {
+        editUndoDepth.current = undoStack.current.length;
+        editUndoTop.current = undoStack.current[undoStack.current.length - 1] ?? null;
+    };
+    /** 把改字期间属性栏记下的撤销步骤撤掉，回到开始改字时的栈。 */
+    const rewindEditUndo = (): void => {
+        const stack = undoStack.current;
+        const top = editUndoTop.current;
+        if (top === null) {
+            // 开始时栈是空的：这期间记下的都是改字期间的步骤。
+            if (editUndoDepth.current === 0) {
+                stack.length = 0;
+            }
+            return;
+        }
+        const at = stack.lastIndexOf(top as (typeof stack)[number]);
+        stack.length = at >= 0 ? at + 1 : 0;
+    };
     /** 点到了别人正拿着的图形（协作）：CostumeEditor 把提示装到这里。 */
     const lockedHit = useRef<((id: NodeId) => void) | null>(null);
     /*
@@ -2090,7 +2110,7 @@ export const useEditor = (initial?: Doc) => {
             };
             const next = {...now, children: [...now.children, node]};
             editBase.current = {doc: now, selection: sel};
-            editUndoDepth.current = undoStack.current.length;
+            markEditUndo();
             setDocState(next);
             setSelection([node.id]);
             editingRef.current = node.id;
@@ -2280,7 +2300,7 @@ export const useEditor = (initial?: Doc) => {
             // 双击文字直接开始改字，而不是只选中它。
             if (node && node.kind === 'text') {
                 editBase.current = {doc: now, selection: sel};
-                editUndoDepth.current = undoStack.current.length;
+                markEditUndo();
                 setSelection([target]);
                 editingRef.current = target;
                 setEditing(target);
@@ -3674,10 +3694,13 @@ export const useEditor = (initial?: Doc) => {
              * 新建的空文字块直接退回起点，不留步；一个字都没改就什么也不记。
              */
             const wasNew = findNode(base.doc, id) === null;
+            if (wasNew) {
+                // 新建之后在属性栏改过字体之类：那些步骤的「之前」里还有这个文字块。丢掉空文字块时
+                // 留着的话，撤销一次会把它变回来；留下文字块时，收笔记下的是开始之前那份，撤销一次
+                // 文字块没了，再撤销一次又被这些中间步骤带回来。所以都先退回开始改字时的栈。
+                rewindEditUndo();
+            }
             if (empty && wasNew) {
-                // 输入前在属性栏改过字体之类：那些步骤的「之前」里还有这个空文字块，留着的话
-                // 撤销一次会把它变回来。
-                undoStack.current.length = Math.min(undoStack.current.length, editUndoDepth.current);
                 setDocState(base.doc);
                 setSelection([]);
                 return;

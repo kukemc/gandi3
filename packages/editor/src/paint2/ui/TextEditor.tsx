@@ -3,6 +3,7 @@ import {findNode, matrixTo, textFont, textLayout} from '../model/doc';
 import {apply, scaleOf, vec} from '../model/geom';
 import {toScreen} from '../render/viewport';
 import {Editor} from './useEditor';
+import {askedAt, isAsking} from '@/ui/pickSource';
 
 /**
  * 改字的时候盖在画布上的那个输入框。
@@ -70,6 +71,11 @@ const TextEditor: React.FC<{editor: Editor}> = ({editor}) => {
                 return;
             }
             if (inPropertyUi(target)) {
+                propertyPress.current = true;
+                return;
+            }
+            // 取色器让画布取色：这一下按在画布上是取颜色，不是离开文字。
+            if (askedAt(target)) {
                 propertyPress.current = true;
                 return;
             }
@@ -162,7 +168,7 @@ const TextEditor: React.FC<{editor: Editor}> = ({editor}) => {
             }}
             onChange={e => editor.setText(id, e.target.value)}
             onBlur={e => {
-                if (inPropertyUi(e.relatedTarget) || propertyPress.current) {
+                if (inPropertyUi(e.relatedTarget) || propertyPress.current || isAsking()) {
                     return;
                 }
                 editor.endEditing();
