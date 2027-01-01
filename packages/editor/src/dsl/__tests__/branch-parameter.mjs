@@ -287,4 +287,72 @@ const dsl = (...lines) => lines.join('\n') + '\n';
     }
 }
 
+// 8. Bugbot（PR #42）：新插入的孤儿调用保留 DSL 里写的 %p 参数名，不改成 argN
+{
+    const base = compileDsl(dsl('define("lost %p %p %c", (k, l, body) => { body(); });',
+        '@at(0, 0) call["lost %p %p %c"]("k", "l", () => {});'));
+    assert.deepEqual(base.diagnostics, []);
+    const table = {};
+    const walk = id => {
+        if (!id || table[id] || !base.blocks[id]) return;
+        const block = clone(base.blocks[id]);
+        table[id] = block;
+        for (const input of Object.values(block.inputs)) { walk(input.block); walk(input.shadow); }
+        walk(block.next);
+    };
+    const original = Object.values(base.blocks).find(b => b.opcode === 'procedures_call' && b.topLevel);
+    walk(original.id);
+    const text = printDsl(table);
+    const orphanIds = JSON.parse(original.mutation.argumentids);
+
+    for (const labels of [['k', 'l'], ['new label', '另一个'], ['', '0.10'], ['12', 'arg2']]) {
+        const added = text + '@at(100, 100)\ncall["lost %p %p %c"](' + labels.map(label => JSON.stringify(label)).join(', ') +
+            ', (x, y) => {\n    looks.say(x);\n});\n';
+        const result = compileDsl(added, {baseBlocks: table});
+        assert.deepEqual(result.diagnostics, [], added);
+        const inserted = Object.values(result.blocks).find(b => b.opcode === 'procedures_call' && b.topLevel && !table[b.id]);
+        assert.ok(inserted, 'the new orphan call is inserted');
+        assert.deepEqual(JSON.parse(inserted.mutation.argumentids), orphanIds);
+        labels.forEach((label, index) => {
+            const input = inserted.inputs[orphanIds[index]];
+            const oval = result.blocks[input.block];
+            assert.equal(oval.opcode, 'argument_reporter_branch');
+            assert.equal(oval.shadow, true);
+            assert.equal(input.shadow, input.block);
+            assert.equal(oval.fields.VALUE.value, label, 'the new orphan call keeps the written %p label');
+            assert.equal(oval.mutation.paramid, orphanIds[index]);
+        });
+        const inside = dragged(result.blocks);
+        assert.equal(inside.length, 1);
+        assert.equal(inside[0].mutation.paramid, orphanIds[0]);
+        assert.equal(inside[0].fields.VALUE.value, labels[0]);
+
+        const reprinted = printDsl(result.blocks);
+        const printedLabels = [...reprinted.matchAll(/call\["lost %p %p %c"\]\(("(?:[^"\\]|\\.)*"), ("(?:[^"\\]|\\.)*")/g)]
+            .map(match => [JSON.parse(match[1]), JSON.parse(match[2])]);
+        assert.deepEqual(printedLabels, [['k', 'l'], labels], reprinted);
+        const second = compileDsl(reprinted, {baseBlocks: result.blocks});
+        assert.deepEqual(second.diagnostics, []);
+        assert.equal(printDsl(second.blocks), reprinted);
+        for (const id of Object.keys(table)) assert.deepEqual(result.blocks[id], table[id], 'existing orphan blocks stay unchanged');
+    }
+
+    const numeric = compileDsl(text + '@at(100, 100) call["lost %p %p %c"](0.10, text("abc"), () => {});\n',
+        {baseBlocks: table});
+    assert.deepEqual(numeric.diagnostics, []);
+    assert.ok(printDsl(numeric.blocks).includes('call["lost %p %p %c"]("0.10", "abc", () => {})'), printDsl(numeric.blocks));
+
+    // 参数格里塞了别的积木：保留那块积木，底下的椭圆沿用已有孤儿调用的参数名
+    const covered = compileDsl(text + '@at(100, 100) call["lost %p %p %c"](operator.join("a", "b"), "second", () => {});\n',
+        {baseBlocks: table});
+    assert.deepEqual(covered.diagnostics, []);
+    const coveredCall = Object.values(covered.blocks).find(b => b.opcode === 'procedures_call' && b.topLevel && !table[b.id]);
+    const coveredInput = coveredCall.inputs[orphanIds[0]];
+    assert.equal(covered.blocks[coveredInput.block].opcode, 'operator_join');
+    const coveredOval = covered.blocks[coveredInput.shadow];
+    assert.equal(coveredOval.opcode, 'argument_reporter_branch');
+    assert.equal(coveredOval.fields.VALUE.value, 'k');
+    assert.equal(covered.blocks[coveredCall.inputs[orphanIds[1]].block].fields.VALUE.value, 'second');
+}
+
 console.log('Branch parameter (%p) DSL round trip passed');

@@ -1756,8 +1756,20 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                             const previous = !known ? own(old?.inputs, inputId) : undefined;
                             const oval = [previous?.shadow, previous?.block].map(ref => ref ? own(blocks, ref) : undefined)
                                 .find(child => child?.opcode === 'argument_reporter_branch' && child.fields.VALUE !== undefined);
-                            branchArgumentSlots[slot] = {id: inputId,
-                                name: oval ? String(oval.fields.VALUE.value ?? '') : name ?? fallbackName};
+                            // 新写的孤儿调用没有原来的积木：椭圆用 DSL 里写出的名字，没写字面量就沿用已有孤儿调用的名字
+                            let label = oval ? String(oval.fields.VALUE.value ?? '') : name ?? fallbackName;
+                            if (!known && !old) {
+                                const written = candidate !== undefined && isTyped(candidate) ? candidate.value : candidate;
+                                if (typeof written === 'string' || typeof written === 'number') {
+                                    label = String(written);
+                                } else if (orphanTemplate) {
+                                    const source = own(orphanTemplate.inputs, inputId);
+                                    const original = [source?.shadow, source?.block].map(ref => ref ? own(base, ref) : undefined)
+                                        .find(child => child?.opcode === 'argument_reporter_branch' && child.fields.VALUE !== undefined);
+                                    if (original) label = String(original.fields.VALUE.value ?? '');
+                                }
+                            }
+                            branchArgumentSlots[slot] = {id: inputId, name: label};
                         }
                         if (Array.isArray(menu) && menu.length) procedureMenuDefaults[slot] = String(menu[0]);
                         if (kind === 'colour') procedureMenuDefaults[slot] = COLOUR_ARGUMENT_DEFAULT;
@@ -1919,6 +1931,8 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                         !!child && child.opcode === 'argument_reporter_branch' && String(child.mutation?.paramid) === argumentId;
                     const names = callIds.map((argumentId, index) => {
                         if (definition.types[index] !== 'p') return String(storedNames?.[index] ?? '');
+                        // 新写的孤儿调用：口里的椭圆和调用上写出的参数名一致
+                        if (!old && own(branchArgumentSlots, argumentId)) return branchArgumentSlots[argumentId].name;
                         const previous = own(old?.inputs, argumentId) ?? own(block.inputs, argumentId);
                         for (const ref of [previous?.block, previous?.shadow]) {
                             const child = ref ? base[ref] ?? blocks[ref] : undefined;
