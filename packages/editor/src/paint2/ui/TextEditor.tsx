@@ -3,6 +3,7 @@ import {findNode, matrixTo, textFont, textLayout} from '../model/doc';
 import {apply, scaleOf, vec} from '../model/geom';
 import {toScreen} from '../render/viewport';
 import {Editor} from './useEditor';
+import {isPaintTextInput} from './keyboard';
 import {askedAt, isAsking} from '@/ui/pickSource';
 
 /**
@@ -89,10 +90,19 @@ const TextEditor: React.FC<{editor: Editor}> = ({editor}) => {
             }, 0);
         };
         const key = (e: KeyboardEvent): void => {
-            if (e.key === 'Escape' && doc.activeElement !== box.current &&
-                !inPropertyUi(doc.activeElement)) {
-                endEditing();
+            if (e.key !== 'Escape' || doc.activeElement === box.current) {
+                return;
             }
+            // dock 只看 defaultPrevented 决定是否退出最大化；这一下 Esc 还在处理改字，面板要留着。
+            e.preventDefault();
+            const active = doc.activeElement;
+            if (inPropertyUi(active)) {
+                // 开着的下拉、浮层，以及属性栏里正在输入的框，先让它们自己处理 Esc。
+                if (isAsking() || doc.querySelector('.p2-select-menu, .p2-pop, .cp') || isPaintTextInput(active)) {
+                    return;
+                }
+            }
+            endEditing();
         };
         doc.addEventListener('pointerdown', down, true);
         doc.addEventListener('pointerup', up, true);
