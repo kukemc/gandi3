@@ -397,11 +397,14 @@ if (require.main === module) {
     const compiledSources = async proj => {
         const JSGenerator = require('../../src/compiler/jsgen');
         const sources = [];
+        const compileErrors = [];
+        sources.compileErrors = compileErrors;
         JSGenerator.testingApparatus = {report: (jsgen, factory) => sources.push({procedure: jsgen.isProcedure, yields: jsgen.script.yields, factory})};
         try {
             const vm = makeTestVM();
             vm.setCompilerOptions({enabled: true});
             await vm.loadProject(JSON.stringify(proj));
+            vm.runtime.on('COMPILE_ERROR', (target, error) => compileErrors.push(String(error)));
             vm.greenFlag();
             vm.runtime._step();
         } finally {
@@ -428,8 +431,11 @@ if (require.main === module) {
         const sources = await compiledSources(procProject(true));
         const all = sources.map(s => s.factory).join('\n');
         t.notMatch(all, /getOpcodeFunction\("motion_glidesecstoxy"\)/);
-        t.equal(sources.filter(s => s.procedure).length, 0, '自制积木全部内联');
+        t.same(sources.compileErrors, [], '编译没有报错');
         const entry = sources.find(s => !s.procedure).factory;
+        // 独立的自制积木仍会编译并保留为生成器；是否内联要看调用处有没有实际调用它。
+        t.notMatch(entry, /thread\.procedures/, '自制积木全部内联');
+        t.match(entry, /inl\d+: \{/, '自制积木内联进调用处');
         t.match(entry, /new globalState\.Timer\(\)/, '滑行内联为计时循环');
         t.end();
     });
