@@ -4,7 +4,7 @@ import {argumentKind, COLOUR_ARGUMENT_DEFAULT, displayOpcode, inferShadow, isArg
 import coreSchema from './core-schema.json';
 import {callbackLayout, callbackParamName, dynamicShape, groupSlotPattern, hatLayout, hatParamDefault, mutationMatches, slotName,
     isActorGroup, isShaderVector, variadicOf, type CallbackLayout} from './dynamic';
-import {blockInfoOf, cloneInfo, methodNameOf, sameVariant, specFromBlockInfo, variantSpec,
+import {blockInfoOf, cloneInfo, fileNameOf, methodNameOf, sameVariant, sameVariantSignature, specFromBlockInfo, variantSpec,
     type DynamicVariant} from './dynamicVariants';
 import {placeCompiled} from './layout';
 import {procedureLayout, readProcedureLayout, type ProcedureRow} from './procedureLayout';
@@ -1357,63 +1357,95 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
         const fileSel = literalText(call.args.FILE);
         const selectors = ['METHOD', 'FILE'].filter(key => keys.includes(key) && literalText(call.args[key]) !== undefined);
 
+        const writtenSelectors = ['METHOD', 'FILE'].filter(key => keys.includes(key));
+        const stale = oldInfo && !oldVariant && methodNameOf(oldInfo) !== undefined ? oldInfo : undefined;
+        const keepStale = () => {
+            // 原来那块的 blockInfo 已经不在登记的变体里（文件改过）：照它自己的参数读回，
+            // 打印出来的 METHOD / FILE 只是用来指明是哪一块的，去掉
+            const own = (stale?.arguments ?? {}) as Record<string, unknown>;
+            const matching = selectors.filter(key => !Object.prototype.hasOwnProperty.call(own, key) &&
+                (key === 'METHOD' ? methodSel === methodNameOf(stale) : fileSel === fileNameOf(stale)));
+            return {selectors: matching, keepInfo: stale as unknown};
+        };
+
         if (generic && keys.includes('ARGS') && !(oldVariant && oldVariant.method !== undefined && !fits(generic, keys))) {
             return {variant: generic, selectors: []};
         }
-        if (methodSel !== undefined && !(oldVariant && oldVariant.method === undefined)) {
-            const matched = generated.filter(variant => variant.method === methodSel &&
-                (fileSel === undefined || variant.file === fileSel));
+        // 原通用积木仍按通用积木的参数写：METHOD / FILE 是它自己的输入
+        if (oldVariant && oldVariant.method === undefined && fits(oldVariant, keys)) {
+            return {variant: oldVariant, selectors: []};
+        }
+        if (writtenSelectors.length) {
+            const literal = writtenSelectors.every(key => selectors.includes(key));
+            const matched = literal ? generated.filter(variant =>
+                (methodSel === undefined || variant.method === methodSel) &&
+                (fileSel === undefined || variant.file === fileSel)) : [];
+            const staleMatches = !!stale && literal &&
+                (methodSel === undefined || methodNameOf(stale) === methodSel) &&
+                (fileSel === undefined || fileNameOf(stale) === fileSel);
+            if (staleMatches && (methodSel === undefined || !matched.length)) return keepStale();
+            if (!matched.length) {
+                // 变量或积木作 METHOD / FILE：只有通用积木能这样写
+                if (!literal && generic && fits(generic, keys)) return {variant: generic, selectors: []};
+                const given = writtenSelectors.map(key => {
+                    const value = literalText(call.args[key]);
+                    return key + ': ' + (value !== undefined ? JSON.stringify(value) : '(not a literal)');
+                }).join(', ');
+                return {selectors: [], error: 'Unknown ' + displayOpcode(call.opcode, base.category) + ' block with ' + given, fix: 'variants of ' + call.opcode + ': ' + describe() + '; use ARGS to create the generic call block'};
+            }
             if (matched.length === 1) return {variant: matched[0], selectors};
-            if (matched.length > 1) {
-                const same = oldVariant && matched.includes(oldVariant) ? oldVariant : undefined;
-                if (same) return {variant: same, selectors};
-                const used = keys.filter(key => !selectors.includes(key));
-                const fitting = matched.filter(variant => fits(variant, used));
-                if (fitting.length === 1) return {variant: fitting[0], selectors};
-                return {selectors: [], error: `${call.opcode} has several blocks named ${methodSel}; add FILE`,
-                    fix: matched.map(variant => `FILE: ${JSON.stringify(variant.file ?? '')}`).join(', ')};
+            const used = keys.filter(key => !selectors.includes(key));
+            const fitting = matched.filter(variant => fits(variant, used));
+            if (oldVariant && matched.includes(oldVariant) &&
+                (fitting.includes(oldVariant) || (methodSel !== undefined && fitting.length === 0))) {
+                return {variant: oldVariant, selectors};
             }
+            if (fitting.length === 1) return {variant: fitting[0], selectors};
+            const exact = fitting.filter(variant => used.length > 0 && names(variant).size === used.length);
+            if (methodSel === undefined && exact.length === 1) return {variant: exact[0], selectors};
+            return {selectors: [], error: methodSel !== undefined ?
+                call.opcode + ' has several blocks named ' + methodSel + '; add FILE' :
+                call.opcode + ' has several blocks in ' + fileSel + '; add METHOD',
+                fix: matched.map(variant => 'METHOD: ' + JSON.stringify(variant.method) + ', FILE: ' + JSON.stringify(variant.file ?? '')).join(', ')};
         }
-        if (oldVariant) {
-            const used = keys.filter(key => !(oldVariant.method !== undefined && selectors.includes(key)));
-            if (fits(oldVariant, used) || oldVariant.method === undefined) {
-                return {variant: oldVariant, selectors: oldVariant.method !== undefined ? selectors : []};
-            }
-        } else if (oldInfo && methodNameOf(oldInfo) !== undefined) {
-            // 原来那块的 blockInfo 已经不在登记的变体里（文件改过）：照它自己的参数读回
-            return {selectors: [], keepInfo: oldInfo};
+        if (oldVariant && oldVariant.method !== undefined) {
+            if (fits(oldVariant, keys)) return {variant: oldVariant, selectors: []};
+        } else if (stale) {
+            return keepStale();
         }
-        const used = keys.filter(key => !selectors.includes(key));
+        const used = keys;
         const pool = generated.length ? generated : variants;
         if (!used.length && !call.positions) {
-            if (methodSel !== undefined && generated.length && !generated.some(variant => variant.method === methodSel)) {
-                return {selectors: [], error: `Unknown ${call.opcode} block ${methodSel}`, fix: describe()};
-            }
-            const last = variants[variants.length - 1];
-            return {variant: last, selectors: last.method !== undefined ? selectors : []};
+            return {variant: variants[variants.length - 1], selectors: []};
         }
         const candidates = pool.filter(variant => fits(variant, used));
-        if (candidates.length === 1) return {variant: candidates[0], selectors: candidates[0].method !== undefined ? selectors : []};
+        if (candidates.length === 1) return {variant: candidates[0], selectors: []};
         if (candidates.length > 1) {
             const exact = candidates.filter(variant => {
                 const own = names(variant);
                 return used.length > 0 && own.size === used.length && used.every(key => own.has(key));
             });
-            if (exact.length === 1) return {variant: exact[0], selectors: exact[0].method !== undefined ? selectors : []};
+            if (exact.length === 1) return {variant: exact[0], selectors: []};
             const last = variants[variants.length - 1];
-            if (candidates.includes(last)) return {variant: last, selectors: last.method !== undefined ? selectors : []};
+            if (candidates.includes(last)) return {variant: last, selectors: []};
             return {variant: candidates[candidates.length - 1], selectors: []};
         }
         if (generic && fits(generic, keys)) return {variant: generic, selectors: []};
-        return {selectors: [], error: `Unknown input ${used.find(key => !variants.some(variant => names(variant).has(key))) ?? used[0]}`,
-            fix: `variants of ${call.opcode}: ${describe()}; pick one with METHOD (and FILE) in the named arguments`};
+        return {selectors: [], error: 'Unknown input ' + (used.find(key => !variants.some(variant => names(variant).has(key))) ?? used[0]),
+            fix: 'variants of ' + call.opcode + ': ' + describe() + '; pick one with METHOD (and FILE) in the named arguments'};
     };
 
 
     /** 变体积木作为子积木时的形状：返回值积木和布尔积木共用操作码，按挑出的变体算 */
-    const variantShapeOf = (call: Call, base: BlockSpec): BlockSpec['shape'] => {
-        const chosen = chooseDynamicVariant(call, base, undefined);
-        return chosen.variant?.shape ?? base.shape;
+    const variantShapeOf = (raw: Call, base: BlockSpec, candidate?: string | null): BlockSpec['shape'] => {
+        // 和 make() 同一套规则找原来那块，只读，不占用 id
+        const anchored = anchorFor(raw, raw.opcode);
+        const id = anchored ?? (candidate && anchoredIds.has(candidate) ? undefined : candidate);
+        const old = id && blocks[id]?.opcode === raw.opcode && !used.has(id) ? blocks[id] : undefined;
+        const chosen = chooseDynamicVariant(raw, base, old);
+        if (chosen.variant) return chosen.variant.shape;
+        if (chosen.keepInfo) return specFromBlockInfo(base, chosen.keepInfo).shape;
+        return base.shape;
     };
 
     const make = (rawCall: Call, parent: string | null, candidate?: string | null): VmBlock => {
@@ -1445,18 +1477,32 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                     });
                     call.args = args;
                 }
-                if (chosen.selectors.length) {
-                    const args: Record<string, Value> = Object.assign(Object.create(null), call.args);
-                    for (const key of chosen.selectors) delete args[key];
-                    call.args = args;
-                }
                 const oldInfo = blockInfoOf(old);
                 if (!old || !oldInfo || !sameVariant(oldInfo, chosen.variant.blockInfo)) {
                     variantMutation = {tagName: 'mutation', children: [], blockInfo: cloneInfo(chosen.variant.blockInfo)};
                     variantSwitch = !!old;
+                } else if (!sameVariantSignature(oldInfo, chosen.variant.blockInfo)) {
+                    // 同一个函数改了参数：存下的 blockInfo 要和这次编译用的签名一致
+                    variantMutation = {...old.mutation, tagName: 'mutation', children: old.mutation?.children ?? [],
+                        blockInfo: cloneInfo(chosen.variant.blockInfo)};
+                    variantSwitch = true;
                 }
             } else if (chosen.keepInfo) {
                 spec = specFromBlockInfo(staticSpec, chosen.keepInfo);
+                if (call.positions) {
+                    const slots = spec.parameters ?? [];
+                    const args: Record<string, Value> = Object.assign(Object.create(null), call.args);
+                    call.positions.forEach((item, index) => {
+                        const key = slots[index];
+                        if (key) args[key] = item; else args['$extra_' + index] = item;
+                    });
+                    call.args = args;
+                }
+            }
+            if (chosen.selectors.length) {
+                const args: Record<string, Value> = Object.assign(Object.create(null), call.args);
+                for (const key of chosen.selectors) delete args[key];
+                call.args = args;
             }
         }
         if (dynamic?.error) diagnose(call, dynamic.errorCode ?? 'E_DYNAMIC_LIMIT', dynamic.error,
@@ -2122,7 +2168,7 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                         typeof arg.args.proccode === 'string' ? parseProcedure(arg.args.proccode).code : null;
                     const returnMutation = returnCode ? procedures.get(returnCode)?.mutation : null;
                     const childShape = returnMutation?.returntype === 'boolean' ? 'boolean' :
-                        child?.dynamicVariants?.length ? variantShapeOf(arg, child) : child?.shape;
+                        child?.dynamicVariants?.length ? variantShapeOf(arg, child, input.block) : child?.shape;
                     const sameLegacySlot = own(old?.inputs, key)?.block &&
                         blocks[own(old?.inputs, key)!.block as string]?.opcode === arg.opcode;
                     if (child && child.shape !== 'reporter' && child.shape !== 'boolean' && child.shape !== 'shadow') {

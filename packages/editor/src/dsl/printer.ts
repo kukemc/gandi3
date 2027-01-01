@@ -3,7 +3,7 @@ import type {BlockSpec, Schema, VariadicGroup, VariadicSlot} from './compiler';
 import coreSchema from './core-schema.json';
 import {callbackLayout, callbackParamName, dynamicShape, firstDynamic, hatLayout, hatParamDefault, mutationMatches, slotName,
     isActorGroup, isShaderVector, variadicOf} from './dynamic';
-import {blockInfoOf, methodNameOf, sameVariant, specFromBlockInfo, variantSpec} from './dynamicVariants';
+import {blockInfoOf, methodNameOf, sameVariant, sameVariantSignature, specFromBlockInfo, variantSpec} from './dynamicVariants';
 import {displaySceneMenuValue, isSceneMenuOpcode, type SceneMenus} from './menuRefs';
 import {parse} from 'acorn';
 import {readProcedureLayout} from './procedureLayout';
@@ -1373,11 +1373,18 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
         // 动态扩展积木的变体（GandiPython）：按这块自己的 blockInfo 取签名，生成的积木写回 METHOD / FILE，
         // 编回来时才能挑回同一个变体
         let variantSelectors: string[] = [];
+        let removedArguments = new Set<string>();
         const variants = schema[block.opcode]?.dynamicVariants;
         const instanceInfo = variants?.length ? blockInfoOf(block) : null;
         if (variants?.length && instanceInfo) {
             const known = variants.find(variant => sameVariant(variant.blockInfo, instanceInfo));
             spec = known ? variantSpec(schema[block.opcode], known) : specFromBlockInfo(schema[block.opcode], instanceInfo);
+            // 同一个函数删掉的参数：当前签名里已经没有，编回来时也会从这块上移除
+            if (known && !sameVariantSignature(known.blockInfo, instanceInfo)) {
+                const current = spec;
+                removedArguments = new Set(Object.keys(instanceInfo.arguments ?? {})
+                    .filter(name => !current.inputs[name] && !current.fields[name]));
+            }
             const method = methodNameOf(instanceInfo);
             if (method !== undefined) {
                 const file = typeof instanceInfo.extra?.FILE === 'string' ? instanceInfo.extra.FILE : undefined;
@@ -1394,7 +1401,7 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
             return '_';
         }
         const names = spec?.parameters ?? [...Object.keys(block.fields), ...Object.keys(block.inputs)];
-        const actual = [...Object.keys(block.fields), ...Object.keys(block.inputs)];
+        const actual = [...Object.keys(block.fields), ...Object.keys(block.inputs)].filter(name => !removedArguments.has(name));
         const groups = dynamic && schema[block.opcode] ? variadicOf(block.opcode, schema[block.opcode]) ?? [] : [];
         if (dynamic?.mutation) {
             // An empty added slot still carries the shape; print one null anchor if needed.

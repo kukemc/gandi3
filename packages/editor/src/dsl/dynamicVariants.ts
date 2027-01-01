@@ -56,6 +56,21 @@ export const sameVariant = (a: Any, b: Any): boolean => {
     return am === bm && fileNameOf(a) === fileNameOf(b) && String(a.blockType ?? '') === String(b.blockType ?? '');
 };
 
+/** 函数名和文件没变时，参数名、参数类型或运行时用到的函数参数仍可能改过 */
+export const sameVariantSignature = (a: Any, b: Any): boolean => {
+    const signature = (info: Any): string => {
+        const args = Object.entries<Any>(info?.arguments ?? {})
+            .filter(([, argument]) => String(argument?.type ?? '').toLowerCase() !== 'image')
+            .map(([name, argument]) => [name, String(argument?.type ?? '').toLowerCase(),
+                argument?.menu ?? null, argument?.shadowType ?? null]);
+        const method = info?.extra?.METHOD;
+        const methodArgs = method && typeof method === 'object' && Array.isArray(method.args) ?
+            method.args.map((item: Any) => [item?.name ?? null, item?.type ?? null]) : null;
+        return JSON.stringify([String(info?.blockType ?? '').toLowerCase(), args, methodArgs, Number(info?.branchCount ?? 0)]);
+    };
+    return signature(a) === signature(b);
+};
+
 export const variantSpec = (base: BlockSpec, variant: DynamicVariant): BlockSpec => ({
     ...base,
     shape: variant.shape,

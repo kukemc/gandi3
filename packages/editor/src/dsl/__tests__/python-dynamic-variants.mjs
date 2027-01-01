@@ -181,4 +181,147 @@ test('unknown argument names still fail', () => {
     assert.ok(errors(result).some(item => item.code === 'E_UNKNOWN_ARG'));
 });
 
+
+test('stale blocks whose definition was removed roundtrip on a based rewrite', () => {
+    const before = schemaOf(oneFile);
+    const after = schemaOf(python([
+        ...oneFile[0].blocks.filter(block => block.extra?.METHOD?.name !== 'SHA-256')
+    ]));
+    const created = compile('looks.say(GandiPython.runPythonAndReturn({ METHOD: "SHA-256", FILE: "hash.py", ARG_str4: "abc" }));', before);
+    const [original] = pythonBlocks(created.blocks);
+    const printed = printDsl(created.blocks, false, created.comments, created.frames, after);
+    assert.match(printed, /METHOD: "SHA-256", FILE: "hash.py", ARG_str4/);
+    const result = compile(printed, after, {baseBlocks: created.blocks});
+    const kept = result.blocks[original.id];
+    assert.deepEqual(kept.mutation, original.mutation);
+    assert.deepEqual(Object.keys(kept.inputs), ['ARG_str4']);
+    assert.equal(printDsl(result.blocks, false, result.comments, result.frames, after), printed);
+
+    const wrong = compileDsl('looks.say(GandiPython.runPythonAndReturn({ METHOD: "unknown", FILE: "hash.py", ARG_str4: "abc" }));',
+        {schema: after, baseBlocks: created.blocks});
+    assert.ok(errors(wrong).some(item => /Unknown .* block with METHOD/.test(item.message)));
+});
+
+test('unmatched METHOD or FILE reports an error instead of choosing another variant', () => {
+    const schema = schemaOf(twoFiles);
+    const sources = [
+        'looks.say(GandiPython.runPythonAndReturn({ METHOD: "missing", ARG_str4: "abc" }));',
+        'looks.say(GandiPython.runPythonAndReturn({ METHOD: "SHA-256", FILE: "wrong.py", ARG_str4: "abc" }));',
+        'looks.say(GandiPython.runPythonAndReturn({ FILE: "wrong.py", ARG_str4: "abc" }));',
+        'looks.say(GandiPython.runPythonAndReturn({ METHOD: "is_SHA512", FILE: "other.py", ARG_str4: "abc" }));',
+        'GandiPython.runPython({ METHOD: "missing" });'
+    ];
+    for (const source of sources) {
+        const result = compileDsl(source, {schema});
+        assert.ok(errors(result).some(item => item.code === 'E_UNKNOWN_ARG' && /Unknown .* block with/.test(item.message)),
+            source + ' => ' + JSON.stringify(errors(result)));
+    }
+    const created = compile('looks.say(GandiPython.runPythonAndReturn({ ARG_str4: "abc" }));', schema);
+    const based = compileDsl('looks.say(GandiPython.runPythonAndReturn({ METHOD: "missing", FILE: "hash.py", ARG_str4: "abc" }));',
+        {schema, baseBlocks: created.blocks});
+    assert.ok(errors(based).some(item => /Unknown .* block with METHOD/.test(item.message)));
+
+    const byFile = compile('looks.say(GandiPython.runPythonAndReturn({ FILE: "other.py", ARG_text: "x" }));', schema);
+    assert.equal(infoOf(pythonBlocks(byFile.blocks)[0]).extra.FILE, 'other.py');
+
+    // 通用积木仍可用任意函数名
+    const genericResult = compile('GandiPython.runPython({ METHOD: "custom", FILE: "x.py", ARGS: "[]" });', schema);
+    const [g] = pythonBlocks(genericResult.blocks);
+    assert.equal(infoOf(g).extra, undefined);
+    const printed = printDsl(genericResult.blocks, false, genericResult.comments, genericResult.frames, schema);
+    const again = compile(printed, schema, {baseBlocks: genericResult.blocks});
+    assert.equal(infoOf(again.blocks[g.id]).extra, undefined);
+});
+
+test('an existing generic block can switch to a generated variant', () => {
+    const schema = schemaOf(twoFiles);
+    const cases = [
+        ['GandiPython.runPython({ METHOD: "f", FILE: "hash.py", ARGS: "[]" });',
+            'GandiPython.runPython({ METHOD: "save", FILE: "hash.py", ARG_path: "a" });', 'save', ['ARG_path']],
+        ['GandiPython.runPython({ METHOD: "f", FILE: "hash.py", ARGS: "[]" });',
+            'GandiPython.runPython({ ARG_items: "list" });', 'store', ['ARG_items']],
+        ['looks.say(GandiPython.runPythonAndReturn({ METHOD: "f", FILE: "hash.py", ARGS: "[]" }));',
+            'looks.say(GandiPython.runPythonAndReturn({ METHOD: "is_SHA512", FILE: "hash.py", ARG_s: "a" }));', 'is_SHA512', ['ARG_s']]
+    ];
+    for (const [from, to, method, inputs] of cases) {
+        const created = compile(from, schema);
+        const [original] = pythonBlocks(created.blocks);
+        const result = compile(to, schema, {baseBlocks: created.blocks});
+        const kept = result.blocks[original.id];
+        assert.ok(kept, 'existing block reused: ' + to);
+        assert.equal(infoOf(kept).extra?.METHOD?.name, method, to);
+        assert.deepEqual(Object.keys(kept.inputs), inputs, to);
+    }
+    const created = compile('GandiPython.runPython({ METHOD: "save", FILE: "hash.py", ARGS: "[]" });', schema);
+    const [original] = pythonBlocks(created.blocks);
+    const keptGeneric = compile('GandiPython.runPython({ METHOD: "save", FILE: "hash.py" });', schema, {baseBlocks: created.blocks});
+    assert.equal(infoOf(keptGeneric.blocks[original.id]).extra, undefined);
+});
+
+test('a changed function signature refreshes stored block info', () => {
+    const before = schemaOf(oneFile);
+    const changed = generated('runPythonAndReturn', 'reporter', 'hash.py', 'SHA-256', {str4: 'int', salt: 'str'});
+    const after = schemaOf(python(oneFile[0].blocks.map(block =>
+        block.extra?.METHOD?.name === 'SHA-256' ? changed : block)));
+    for (const source of [
+        'looks.say(GandiPython.runPythonAndReturn({ ARG_str4: 1, ARG_salt: "x" }));',
+        'looks.say(GandiPython.runPythonAndReturn({ METHOD: "SHA-256", FILE: "hash.py", ARG_str4: 1, ARG_salt: "x" }));'
+    ]) {
+        const created = compile('looks.say(GandiPython.runPythonAndReturn({ ARG_str4: 1 }));', before);
+        const [original] = pythonBlocks(created.blocks);
+        const result = compile(source, after, {baseBlocks: created.blocks});
+        const kept = result.blocks[original.id];
+        assert.deepEqual(infoOf(kept), changed);
+        assert.deepEqual(Object.keys(kept.inputs).sort(), ['ARG_salt', 'ARG_str4']);
+        const printed = printDsl(result.blocks, false, result.comments, result.frames, after);
+        const again = compile(printed, after, {baseBlocks: result.blocks});
+        assert.deepEqual(again.blocks[original.id].mutation, kept.mutation);
+    }
+
+    // 删除了参数：旧参数不留在积木上
+    const fewer = generated('runPythonAndReturn', 'reporter', 'hash.py', 'SHA-256', {str4: 'int'});
+    const fewerSchema = schemaOf(python(oneFile[0].blocks.map(block =>
+        block.extra?.METHOD?.name === 'SHA-256' ? fewer : block)));
+    const created = compile('looks.say(GandiPython.runPythonAndReturn({ ARG_str4: 1, ARG_salt: "x" }));', after);
+    const [original] = pythonBlocks(created.blocks);
+    const printed = printDsl(created.blocks, false, created.comments, created.frames, fewerSchema);
+    const result = compile(printed, fewerSchema, {baseBlocks: created.blocks});
+    assert.deepEqual(infoOf(result.blocks[original.id]), fewer);
+    assert.deepEqual(Object.keys(result.blocks[original.id].inputs), ['ARG_str4']);
+});
+
+test('parent slot checks use the existing child variant', () => {
+    const blocks = [
+        generic('runPythonAndReturn', 'reporter'),
+        generated('runPythonAndReturn', 'Boolean', 'hash.py', 'is_SHA512', {s: 'str'}),
+        generated('runPythonAndReturn', 'reporter', 'hash.py', 'SHA-256', {s: 'str'})
+    ];
+    const schema = schemaOf(python(blocks));
+    assert.equal(schema.GandiPython_runPythonAndReturn.shape, 'reporter');
+
+    for (const current of [schema, schemaOf(python(blocks.filter(block => block.extra?.METHOD?.name !== 'is_SHA512')))]) {
+        const created = compile('if (GandiPython.runPythonAndReturn({ METHOD: "is_SHA512", FILE: "hash.py", ARG_s: "a" })) {}', schema);
+        const [original] = pythonBlocks(created.blocks);
+        assert.equal(infoOf(original).blockType, 'Boolean');
+
+        // Place the existing boolean child in a value slot, preserving its anchor while moving it into a new boolean slot.
+        const source = 'if (GandiPython.runPythonAndReturn({ })) {}';
+        const childBase = JSON.parse(JSON.stringify(created.blocks));
+        const parent = childBase[original.parent];
+        parent.inputs.CONDITION = {...parent.inputs.CONDITION, block: null, shadow: null};
+        childBase[original.id] = {...childBase[original.id], parent: null, topLevel: true};
+
+        const start = source.indexOf('GandiPython');
+        const end = source.indexOf('({ })', start) + '({ })'.length;
+        const result = compile(source, current, {baseBlocks: childBase, anchors: [{start, end, id: original.id}]});
+        const kept = result.blocks[original.id];
+        assert.ok(kept);
+        assert.equal(infoOf(kept).extra.METHOD.name, 'is_SHA512');
+        assert.equal(infoOf(kept).blockType, 'Boolean');
+
+        const unanchored = compileDsl('if (GandiPython.runPythonAndReturn({ METHOD: "SHA-256", FILE: "hash.py", ARG_s: "a" })) {}', {schema});
+        assert.ok(errors(unanchored).some(item => item.code === 'E_SLOT_TYPE'));
+    }
+});
+
 console.log(`python dynamic variants: ${passed} passed`);
