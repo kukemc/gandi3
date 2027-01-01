@@ -143,16 +143,48 @@ Blockly.FieldTextDropdown.prototype.updateTextDropdownColour_ = function(fillCol
     return;
   }
   var colour = null;
-  if (block.fieldColoured_) {
-    var background = this.box_ ? this.box_.getAttribute('fill') : fillColour;
-    if (typeof background == 'string' && /^#[0-9a-fA-F]{6}$/.test(background)) {
-      var ink = Blockly.BlockSvg.inkOn_(background);
+  var background = this.box_ ? this.box_.getAttribute('fill') : fillColour;
+  var isHex = function(value) {
+    return typeof value == 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
+  };
+  var same = function(a, b) {
+    return typeof a == 'string' && typeof b == 'string' &&
+        a.toUpperCase() === b.toUpperCase();
+  };
+  if (isHex(background)) {
+    /*
+     * fieldColoured_ 只在第一次上色时、且颜色恰好等于当时的输入框底色时才会记下。
+     * 深色输入框主题下新建或重建的白色菜单没有这个标记，所以还要根据声明的颜色
+     * 和当前实际底色判断。
+     */
+    var raw = block.colourRaw_;
+    var inputStyle = block.fieldColoured_;
+    if (!inputStyle && raw && same(raw[0], raw[1])) {
+      inputStyle = (same(raw[0], '#FFFFFF') ||
+          same(raw[0], Blockly.Colours.textField)) &&
+          (block.isShadow() || !!this.box_);
+    }
+    var light = Blockly.BlockSvg.inkOn_(background) === '#000000';
+    if (inputStyle || (light && !block.labelFill_)) {
       var inputText = Blockly.Colours.text || '#575E75';
-      if (background.toUpperCase() === String(Blockly.Colours.textField).toUpperCase()) {
+      var readableInput = false;
+      if (isHex(inputText)) {
+        var a = Blockly.BlockSvg.luminance_(background);
+        var b = Blockly.BlockSvg.luminance_(inputText);
+        var ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        readableInput = ratio >= 4.5;
+      }
+      if (same(background, Blockly.Colours.textField) &&
+          (readableInput || !isHex(inputText))) {
         colour = inputText;
-      } else if (ink === '#000000') {
-        colour = /^#[0-9a-fA-F]{6}$/.test(inputText) &&
-            Blockly.BlockSvg.inkOn_(inputText) === '#000000' ? inputText : '#575E75';
+      } else if (light) {
+        if (readableInput) {
+          colour = inputText;
+        } else {
+          // 主题的输入框文字不适合当前底色时，改用黑色或输入框常用的深灰色。
+          colour = (a + 0.05) / (Blockly.BlockSvg.luminance_('#575E75') + 0.05) >= 4.5 ?
+              '#575E75' : '#000000';
+        }
       } else {
         colour = '#FFFFFF';
       }

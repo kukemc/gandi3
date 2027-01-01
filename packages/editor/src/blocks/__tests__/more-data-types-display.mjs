@@ -204,6 +204,100 @@ try {
         assert.equal(b.getField(name).textElement_.style.getPropertyValue('fill'), '', name);
     }
 
+    // 深色输入框主题已生效时，新建或重建声明为白色的菜单。
+    B.defineBlocksWithJsonArray([{
+        type: 'test_light_textdropdown',
+        message0: '%1',
+        output: 'String',
+        colour: '#FFF4CC',
+        colourSecondary: '#F5E8B8',
+        colourTertiary: '#D8C890',
+        args0: [{type: 'field_textdropdown', name: 'VALUE', options: [['浅色', '浅色']]}]
+    }]);
+    const dark = {textField: '#2A2C33', text: '#F2F3F5'};
+    const lightTheme = {textField: '#FFFFFF', text: '#575E75'};
+    workspace.recolour(dark);
+
+    const createFromXml = source => {
+        const dom = B.Xml.textToDom(source);
+        dom.removeAttribute('id');
+        for (const el of dom.querySelectorAll('[id]')) el.removeAttribute('id');
+        const block = B.Xml.domToBlock(dom, workspace);
+        if (!block.getSvgRoot()) block.initSvg();
+        block.render();
+        return block;
+    };
+    const lateParent = createFromXml(B.Xml.domToText(B.Xml.blockToDom(menuParent)));
+    const lateMenu = lateParent.getInput('NAME_OR_OBJ').connection.targetBlock();
+    const lateField = lateMenu.getField('TEMP_OBJ');
+    assert.equal(lateMenu.type, 'test.moreDataTypes_menu_TEMP_OBJ');
+    assert.equal(lateField.getValue(), '对象');
+    assert.equal(background(lateMenu).toUpperCase(), '#FFFFFF');
+    assertReadable(lateMenu, lateField, '深色主题下新建的白色菜单');
+    assert.equal(lateMenu.getSvgRoot().querySelector('image').style.filter, 'brightness(0)');
+    assert.equal(rgb(lateField.textDropdownColour_).join(','), rgb(foreground(lateField)).join(','),
+        '画布文字层与 SVG 使用相同字色');
+
+    const lightMenu = createFromXml(
+        '<shadow xmlns="http://www.w3.org/1999/xhtml" type="test_light_textdropdown"><field name="VALUE">浅色</field></shadow>');
+    assertReadable(lightMenu, lightMenu.getField('VALUE'), '浅色背景菜单');
+    assert.equal(lightMenu.getSvgRoot().querySelector('image').style.filter, 'brightness(0)');
+
+    const nativeLate = createFromXml(
+        '<shadow xmlns="http://www.w3.org/1999/xhtml" type="test.moreDataTypes_menu_NATIVE"><field name="NATIVE">原生</field></shadow>');
+    const assertNative = description => {
+        const f = nativeLate.getField('NATIVE');
+        assert.equal(f.textElement_.style.getPropertyValue('fill'), '', description);
+        assert.equal(rgb(foreground(f)).join(','), '255,255,255', description);
+        assert.equal(f.arrow_.style.filter, '', description);
+    };
+    assertNative('深色主题下的分类色菜单');
+
+    lateMenu.setShadowColour('#ae3e12');
+    assertReadable(lateMenu, lateField, '深色主题下打开菜单');
+    assert.equal(lateField.arrow_.style.filter, 'none');
+    lateMenu.clearShadowColour();
+    assertReadable(lateMenu, lateField, '深色主题下关闭菜单');
+
+    workspace.recolour(lightTheme);
+    assertReadable(lateMenu, lateField, '切换到浅色主题');
+    assert.equal(rgb(foreground(lateField)).join(','), rgb('#575E75').join(','));
+    workspace.recolour({textField: '#FFFFFF', text: '#000000'});
+    assert.equal(rgb(foreground(lateField)).join(','), '0,0,0', '只切换输入框字色');
+    workspace.recolour({textField: '#EFEFEF', text: '#333333'});
+    assertReadable(lateMenu, lateField, '切换到自定义浅色输入框');
+    workspace.recolour(dark);
+    assertReadable(lateMenu, lateField, '切换回深色主题');
+    assertReadable(lightMenu, lightMenu.getField('VALUE'), '切换主题后的浅色菜单');
+    assert.equal(lateField.arrow_.style.filter, 'brightness(0)');
+    assertNative('切换主题后的分类色菜单');
+
+    // 积木整体使用深色或高对比度配色时，新建和重建的菜单也要清晰。
+    const palettes = [
+        {colours: dark, paint: () => ({primary: '#202124', secondary: '#303136', tertiary: '#777777', text: '#F2F3F5'})}
+    ];
+    for (const palette of palettes) {
+        B.Block.setPaint(palette.paint);
+        workspace.recolour(palette.colours);
+        const recreated = createFromXml(B.Xml.domToText(B.Xml.blockToDom(lateParent)));
+        const recreatedMenu = recreated.getInput('NAME_OR_OBJ').connection.targetBlock();
+        const f = recreatedMenu.getField('TEMP_OBJ');
+        assert.equal(f.getValue(), '对象');
+        assertReadable(recreatedMenu, f, '配色主题下重建菜单');
+        assertReadable(lateMenu, lateField, '切换积木配色后的菜单');
+        recreated.dispose(false);
+    }
+    B.Block.setPaint(() => ({primary: '#EEEEEE', secondary: '#FFFFFF', tertiary: '#333333', text: '#000000'}));
+    workspace.recolour({textField: '#FFFFFF', text: '#000000'});
+    assertReadable(lateMenu, lateField, '高对比度配色');
+    B.Block.setPaint(null);
+    workspace.recolour(lightTheme);
+    assertReadable(lateMenu, lateField, '恢复默认配色');
+    assert.equal(lateField.getValue(), '对象');
+    lateParent.dispose(false);
+    lightMenu.dispose(false);
+    nativeLate.dispose(false);
+
     // 重新绘制和序列化不改变保存的值及积木类型。
     const saved = B.Xml.domToText(B.Xml.blockToDom(menuParent));
     const savedIds = menu.id;
