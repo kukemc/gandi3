@@ -476,6 +476,48 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
         walk(start);
         return found;
     };
+    /** 一段积木里引用到的外层形参：这段要是写成调用 C 口的回调，口的形参不能遮住它们 */
+    const outerParametersIn = (start: string | null, ownedIds: Set<string>): Set<string> => {
+        const found = new Set<string>();
+        const seen = new Set<string>();
+        const add = (alias: string | undefined): void => { if (alias) found.add(alias); };
+        const walk = (id: string | null | undefined): void => {
+            for (let at = id; at && blocks[at] && !seen.has(at); at = blocks[at].next) {
+                seen.add(at);
+                const block = blocks[at];
+                const name = String(block.fields?.VALUE?.value ?? '');
+                if (block.opcode === 'argument_reporter_string_number' || block.opcode === 'argument_reporter_boolean' ||
+                    block.opcode === 'procedures_run_branch') {
+                    add(activeParameterNames.get(name));
+                } else if (block.opcode === 'argument_reporter_branch' && !block.shadow) {
+                    const paramid = typeof block.mutation?.paramid === 'string' ? block.mutation.paramid : undefined;
+                    if (paramid !== undefined && !ownedIds.has(paramid)) {
+                        add([...mouthScopes].reverse().map(item => item.get(paramid)).find(Boolean) ?? defineBranchIds.get(paramid));
+                    }
+                } else if (block.opcode === 'ccw_hat_parameter' && !block.shadow) {
+                    add(activeHatNames.get(name));
+                }
+                if (!block.shadow && activeBinderNames.has(block.opcode)) add(activeBinderNames.get(block.opcode));
+                for (const [key, field] of Object.entries(block.fields ?? {})) {
+                    const fieldType = block.opcode === 'data_listcontents' || key === 'LIST' ? 'list' :
+                        schema[block.opcode]?.fields[key]?.variableType;
+                    if (field && fieldType && fieldType !== 'broadcast_msg') {
+                        const variableId = String(field.id ?? `${fieldType === 'list' ? 'list' : ''}:${field.value}`);
+                        const identifier = declared.get(variableId);
+                        const variableName = identifier ?? known.get(variableId)?.variable.name ?? String(field.value);
+                        if (validName(variableName)) add(variableName);
+                    }
+                }
+                for (const input of Object.values(block.inputs ?? {})) {
+                    if (!input) continue;
+                    walk(input.block);
+                    if (input.shadow && input.shadow !== input.block) walk(input.shadow);
+                }
+            }
+        };
+        walk(start);
+        return found;
+    };
     /**
      * 数字框、文字框、取色器这类输入框里的值。先写成普通字面量（数字不加引号、原文写法照抄），再用编译器
      * 同一条规则（inferShadow）算这个字面量会编成哪种输入框：对得上就这么写，对不上就包一层 `int(…)` /
@@ -1164,7 +1206,8 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
             let alias = info.base;
             // 上限兜底：base 已由 planCallback 保证是合法标识符，加数字一定能避开重名；万一不是也不死循环
             for (let n = 2; n < 10000 && (!validateName(alias) || usedNames.has(alias) || reserved.has(alias) || aliasBlocked().has(alias) ||
-                parameterIdentifiers().has(alias) || active.has(alias) || chosen.includes(alias)); n++) alias = `${info.base}${n}`;
+                parameterIdentifiers().has(alias) || mouthScopes.some(scope => [...scope.values()].includes(alias)) ||
+                active.has(alias) || chosen.includes(alias)); n++) alias = `${info.base}${n}`;
             chosen.push(alias);
         }
         const savedHat = activeHatNames;
@@ -1295,6 +1338,7 @@ const printCore = (blocks: BlockTable, comments: CommentTable, frames: FrameTabl
                         const outer = [...mouthScopes].reverse().map(item => item.get(used)).find(Boolean) ?? defineBranchIds.get(used);
                         if (outer) taken.add(outer);
                     }
+                    for (const outer of outerParametersIn(mouth, new Set(owned.map(at => String(ids[at]))))) taken.add(outer);
                     aliases = owned.map((at, k) => {
                         const real = branchParameterNames.get(String(ids[at])) ?? '';
                         let alias = validName(real) && real !== '_' && !taken.has(real) ? real : `arg${k + 1}`;

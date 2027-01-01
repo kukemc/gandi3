@@ -158,4 +158,133 @@ define("inner %p %c", (j, body) => {
     assert.deepEqual(based.diagnostics, []);
     assert.equal(printDsl(based.blocks), text);
 }
+// Bugbot（PR #42）四条 Medium：孤儿调用的 C 口、null 输入、清空「执行」参数、口的形参不遮住外层标识符
+const runnerOf = table => Object.values(table).find(b => b.opcode === 'procedures_run_branch');
+const dsl = (...lines) => lines.join('\n') + '\n';
+
+// 4. 定义被删掉的孤儿调用，C 口里的 %p 椭圆仍能原样编译回去
+{
+    const base = compileDsl(dsl('define("lost %p %c", (k, body) => { body(); });',
+        '@at(0, 0) call["lost %p %c"]("k", (k) => {', '    looks.say(k);', '});'));
+    assert.deepEqual(base.diagnostics, []);
+    const table = {};
+    const walk = id => {
+        if (!id || table[id] || !base.blocks[id]) return;
+        const block = clone(base.blocks[id]);
+        table[id] = block;
+        for (const input of Object.values(block.inputs)) { walk(input.block); walk(input.shadow); }
+        walk(block.next);
+    };
+    walk(Object.values(base.blocks).find(b => b.opcode === 'procedures_call' && b.topLevel).id);
+    const text = printDsl(table);
+    assert.match(text, /call\["lost %p %c"\]\("k", \(\w+\) => \{\s*looks\.say\(\w+\)/);
+    const based = compileDsl(text, {baseBlocks: table});
+    assert.deepEqual(based.diagnostics, []);
+    assert.deepEqual(based.blocks, table, 'an unchanged orphan call keeps its mouth callback and parameter ovals');
+    assert.equal(printDsl(based.blocks), text);
+
+    const wrong = compileDsl('@at(0, 0) call["lost %p %c"]((x) => {}, () => {});', {baseBlocks: table});
+    assert.ok(wrong.diagnostics.some(item => item.code === 'E_SLOT_TYPE'),
+        'a parameterized callback is still invalid in a value slot of an orphan call');
+}
+
+// 5. 「执行」上缺少的输入打印成 null，编译回来仍然没有这个输入
+{
+    const base = compileDsl(dsl('define("inner %p %p %c", (k, l, body) => {', '    body("7", "8");', '});'));
+    assert.deepEqual(base.diagnostics, []);
+    const original = printDsl(base.blocks);
+    const runnerIds = idsOf(base.blocks, 'inner');
+    for (const missing of [[0], [1], [0, 1]]) {
+        const table = clone(base.blocks);
+        for (const index of missing) delete runnerOf(table).inputs[runnerIds[index]];
+        const text = printDsl(table);
+        const expected = ['"7"', '"8"'].map((value, index) => missing.includes(index) ? 'null' : value);
+        const callText = 'body(' + expected.join(', ') + ')';
+        assert.ok(text.includes(callText), text);
+        const based = compileDsl(text, {baseBlocks: table});
+        assert.deepEqual(based.diagnostics, []);
+        assert.equal(printDsl(based.blocks), text);
+        assert.deepEqual(runnerOf(based.blocks).inputs, runnerOf(table).inputs);
+
+        const fresh = compileDsl(text);
+        assert.deepEqual(fresh.diagnostics, []);
+        assert.equal(printDsl(fresh.blocks), text);
+
+        // 把原有的值改成 null：这一格要删掉，不能留下旧值
+        const edited = compileDsl(original.replace('body("7", "8")', callText), {baseBlocks: base.blocks});
+        assert.deepEqual(edited.diagnostics, []);
+        assert.equal(printDsl(edited.blocks), text);
+    }
+}
+
+// 6. body(...) 改成 body()：清掉原来的参数格和 mutation 里的记录
+{
+    const empty = compileDsl(dsl('define("inner %p %c", (k, body) => {', '    body();', '});'));
+    const base = compileDsl(dsl('define("inner %p %c", (k, body) => {', '    body(operator.join("a", "b"));', '});'));
+    assert.deepEqual(empty.diagnostics, []);
+    assert.deepEqual(base.diagnostics, []);
+    const cleared = compileDsl(printDsl(base.blocks).replace(/body\(.*\);/, 'body();'), {baseBlocks: base.blocks});
+    assert.deepEqual(cleared.diagnostics, []);
+    assert.match(printDsl(cleared.blocks), /\bbody\(\);/);
+    assert.equal(runnerOf(cleared.blocks).id, runnerOf(base.blocks).id);
+    assert.deepEqual(runnerOf(cleared.blocks).inputs, {});
+    assert.deepEqual(runnerOf(cleared.blocks).mutation, runnerOf(empty.blocks).mutation);
+    assert.deepEqual(Object.values(cleared.blocks).filter(b => b.opcode === 'operator_join'), [],
+        'removed branch-parameter values do not leave their blocks behind');
+
+    // 没有 mutation、只有输入的旧「执行」同样清空
+    const legacy = clone(base.blocks);
+    delete runnerOf(legacy).mutation;
+    const legacyText = printDsl(legacy);
+    assert.match(legacyText, /\bbody\(.+\);/);
+    const legacyCleared = compileDsl(legacyText.replace(/body\(.*\);/, 'body();'), {baseBlocks: legacy});
+    assert.deepEqual(legacyCleared.diagnostics, []);
+    assert.deepEqual(runnerOf(legacyCleared.blocks).inputs, {});
+}
+
+// 7. 外层的 %s、%n、%b、%c 参数和改名后的形参 arg1，不会被口的回调形参遮住
+{
+    const cases = [
+        {type: 's', name: 'k', usage: formal => 'looks.say(' + formal + ');', opcode: 'argument_reporter_string_number'},
+        {type: 'n', name: 'k', usage: formal => 'looks.say(' + formal + ');', opcode: 'argument_reporter_string_number'},
+        {type: 'b', name: 'k', usage: formal => 'control.if(' + formal + ', () => {});', opcode: 'argument_reporter_boolean'},
+        {type: 'c', name: 'k', usage: formal => formal + '();', opcode: 'procedures_run_branch'},
+        {type: 's', name: 'arg1', usage: formal => 'looks.say(' + formal + ');', opcode: 'argument_reporter_string_number'},
+        {type: 's', name: 'arg1', inner: 'arg1', usage: formal => 'looks.say(' + formal + ');', opcode: 'argument_reporter_string_number'},
+    ];
+    for (const item of cases) {
+        const renamed = item.name === 'arg1';
+        const outerName = renamed ? 'outer value' : item.name;
+        const innerName = item.inner ?? (renamed ? 'unnamed inner' : item.name);
+        const formal = item.name;
+        const inner = 'inner %p[' + innerName + '] %c';
+        const base = compileDsl(dsl(
+            'define("outer %' + item.type + '[' + outerName + '] %c", (' + formal + ', outerBody) => {',
+            '    call["inner %p %c"]("' + innerName + '", (innerValue) => {',
+            '        looks.say(innerValue);',
+            '        ' + item.usage(formal),
+            '    });',
+            '    outerBody();',
+            '});',
+            'define("' + inner + '", (innerValue, body) => {',
+            '    body();',
+            '});'));
+        assert.deepEqual(base.diagnostics, [], item.type + ' ' + item.name);
+        const text = printDsl(base.blocks);
+        const callbacks = [...text.matchAll(/call\["inner[^\n]*?\("[^\n]*?", \((\w+)\) =>/g)];
+        assert.equal(callbacks.length, 1, text);
+        assert.notEqual(callbacks[0][1], formal, text);
+        for (const result of [compileDsl(text, {baseBlocks: base.blocks}), compileDsl(text)]) {
+            assert.deepEqual(result.diagnostics, [], text);
+            assert.equal(printDsl(result.blocks), text);
+            const outer = Object.values(result.blocks).filter(b => b.opcode === item.opcode && !b.shadow &&
+                String(b.fields.VALUE?.value) === outerName);
+            assert.equal(outer.length, 1, 'the outer parameter keeps its binding: ' + text);
+            const call = Object.values(result.blocks).find(b => b.opcode === 'procedures_call');
+            const innerId = JSON.parse(call.mutation.argumentids)[0];
+            assert.deepEqual(dragged(result.blocks).map(b => b.mutation?.paramid), [innerId]);
+        }
+    }
+}
+
 console.log('Branch parameter (%p) DSL round trip passed');

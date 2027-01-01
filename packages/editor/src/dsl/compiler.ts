@@ -800,9 +800,10 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                 if (!orphan) return item;
                 warn(item, 'W_PROC_UNDEFINED', `Procedure ${proccode} is not defined on this target; the existing call is kept as it is`,
                     'define it on this sprite (or as a global block), or remove the call');
+                const orphanTypes = (item.positions ?? []).some(isLambda) ? parseProcedure(proccode).types : [];
                 return {...item, positions: undefined,
                     opcode: orphan.opcodes.size === 1 ? [...orphan.opcodes][0] : asReporter ? 'procedures_call_with_return' : 'procedures_call',
-                    args: {proccode, args: Object.fromEntries((item.positions ?? []).map((arg, index) => [`arg${index + 1}`, lowerValue(arg)]))}};
+                    args: {proccode, args: Object.fromEntries((item.positions ?? []).map((arg, index) => [`arg${index + 1}`, orphanTypes[index] === 'c' && isLambda(arg) ? arg : lowerValue(arg)]))}};
             }
             const names = [...proccode.matchAll(/%[snbcp]\[([^\]]+)\]/g)].map(match => match[1]);
             const supplied = item.positions ?? [];
@@ -1750,7 +1751,14 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                         procedureShadows[slot] = kind === 'menu' ? 'procedures_dropdown_arg' :
                             kind === 'colour' ? 'colour_picker' : procedure.types[index] === 'p' ? 'argument_reporter_branch' :
                                 procedure.types[index] === 'n' ? 'math_number' : 'text';
-                        if (procedure.types[index] === 'p') branchArgumentSlots[slot] = {id: inputId, name: name ?? fallbackName};
+                        if (procedure.types[index] === 'p') {
+                            // 定义没了的调用：调用上那颗椭圆保留原来写着的参数名
+                            const previous = !known ? own(old?.inputs, inputId) : undefined;
+                            const oval = [previous?.shadow, previous?.block].map(ref => ref ? own(blocks, ref) : undefined)
+                                .find(child => child?.opcode === 'argument_reporter_branch' && child.fields.VALUE !== undefined);
+                            branchArgumentSlots[slot] = {id: inputId,
+                                name: oval ? String(oval.fields.VALUE.value ?? '') : name ?? fallbackName};
+                        }
                         if (Array.isArray(menu) && menu.length) procedureMenuDefaults[slot] = String(menu[0]);
                         if (kind === 'colour') procedureMenuDefaults[slot] = COLOUR_ARGUMENT_DEFAULT;
                     }
@@ -1901,8 +1909,30 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                 // 调用 C 口的回调形参按位置对上这个口的积木堆参数；口里写形参就是那颗椭圆（带这个参数的 id）
                 const lambda = mouthLambda.lambda;
                 const code = String(block.mutation?.proccode ?? '');
-                const procedure = procedures.get(code);
                 const callIds = (parseArray(block.mutation?.argumentids) ?? []).map(String);
+                let procedure = procedures.get(code);
+                if (!procedure && block.mutation) {
+                    // 定义已经没了的调用：按调用自己记下的参数 id 绑定，参数名从原来的椭圆上找回来
+                    const definition = parseProcedure(code);
+                    const storedNames = block.mutation.argumentnames !== undefined ? parseArray(block.mutation.argumentnames) : null;
+                    const matches = (child: VmBlock | undefined, argumentId: string): child is VmBlock =>
+                        !!child && child.opcode === 'argument_reporter_branch' && String(child.mutation?.paramid) === argumentId;
+                    const names = callIds.map((argumentId, index) => {
+                        if (definition.types[index] !== 'p') return String(storedNames?.[index] ?? '');
+                        const previous = own(old?.inputs, argumentId) ?? own(block.inputs, argumentId);
+                        for (const ref of [previous?.block, previous?.shadow]) {
+                            const child = ref ? base[ref] ?? blocks[ref] : undefined;
+                            if (matches(child, argumentId)) return String(child.fields.VALUE?.value ?? '');
+                        }
+                        if (storedNames?.[index] !== undefined) return String(storedNames[index]);
+                        for (const table of [base, blocks, options.procedureBlocks ?? {}]) {
+                            const oval = Object.values(table).find(child => matches(child, argumentId));
+                            if (oval) return String(oval.fields.VALUE?.value ?? '');
+                        }
+                        return definition.names[index] ?? '';
+                    });
+                    procedure = {ids: callIds, names, types: definition.types, mutation: block.mutation};
+                }
                 const mouthId = key.slice('SUBSTACK'.length);
                 const mouthIndex = callIds.indexOf(mouthId);
                 const owned = procedure && mouthIndex !== -1 ? branchOwned({...procedure,
@@ -2094,6 +2124,11 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                 for (const stale of previousIds) if (!owned.some(item => item.id === stale)) delete block.inputs[stale];
                 owned.forEach((item, index) => {
                     const value = index < values.length ? values[index] : null;
+                    if (value === ABSENT) {
+                        // null：这一格根本没有输入记录
+                        delete block.inputs[item.id];
+                        return;
+                    }
                     if (value === null || value === undefined) {
                         if (!block.inputs[item.id]) block.inputs[item.id] = {name: item.id, block: null, shadow: null};
                         return;
@@ -2128,6 +2163,21 @@ const compileInner = (source: string, options: CompileOptions = {}): CompileResu
                 });
                 block.mutation = {...block.mutation, tagName: 'mutation', children: block.mutation?.children ?? [],
                     argumentids: JSON.stringify(owned.map(item => item.id)), argumentnames: JSON.stringify(owned.map(item => item.name))};
+            } else if (!values && rawCall.opcode.startsWith('@call:')) {
+                // body()：去掉原来「执行」上的积木堆参数格，否则再打印还是旧的 body(...)
+                const previousIds = (parseArray(block.mutation?.argumentids) ?? []).map(String);
+                // 和打印机一致：mutation 没记参数格时，打印机把这块的输入都读出来
+                const stale = previousIds.length ? previousIds : Object.keys(block.inputs);
+                for (const key of stale) delete block.inputs[key];
+                if (block.mutation && ('argumentids' in block.mutation || 'argumentnames' in block.mutation)) {
+                    const mutation = {...block.mutation};
+                    delete mutation.argumentids;
+                    delete mutation.argumentnames;
+                    const remaining = Object.keys(mutation).filter(key => key !== 'tagName' && key !== 'children');
+                    const emptyChildren = !Array.isArray(mutation.children) || mutation.children.length === 0;
+                    if (!remaining.length && emptyChildren) delete block.mutation;
+                    else block.mutation = mutation;
+                }
             }
         }
         /*
