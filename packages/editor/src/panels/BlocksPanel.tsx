@@ -19,6 +19,7 @@ import {install as installBlockDialog, clear as clearBlockDialog, onRequest, Req
 import CustomBlockDialog from '@/blocks/CustomBlockDialog';
 import {installDragBridge, registerWorkspace} from '@/blocks/dragBridge';
 import {restyleStackGlow} from '@/blocks/stackGlow';
+import {syncStackGlow} from '@/blocks/syncStackGlow';
 import {
     beginViewEdit,
     endViewEdit,
@@ -1441,6 +1442,8 @@ const BlocksPanel: React.FC<{
                 setUnplacedIds([...unplaced.current].filter(id => !ws.getBlockById?.(id)));
                 // 积木都在了，代码框才放得上去（框按 id 找它的积木）。
                 loadFrames(blockly, ws, t, pageId);
+                // 填好的积木按 VM 此刻的运行状态对齐黄光（反馈 GANDI-915）。
+                syncStackGlow(ws, engine.vm.runtime, t);
             }
         };
         // When this script started waiting, so that a workspace that never
@@ -1976,6 +1979,11 @@ const BlocksPanel: React.FC<{
                 // needs to know about.  (loadPage does this itself when it
                 // has finished filling.)
                 installGlobalProcedures(Blockly, ws, targetId);
+            }
+            // 取回停放的工作区时，它停着那段时间错过的发光开关在这里补上（反馈 GANDI-915）。
+            // 整页重填是分批的，填完时 loadPage 还会再对一次。
+            if (target) {
+                syncStackGlow(ws, engine.vm.runtime, target);
             }
 
             // The VM announces TARGET_BLOCKS_CHANGED for *every* edit, including
