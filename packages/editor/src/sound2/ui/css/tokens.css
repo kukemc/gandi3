@@ -912,3 +912,26 @@
     flex: 1 1 auto;
     min-width: 0;
 }
+
+/*
+ * 声音编辑器的别名在 .s2 上已经解析过了。浮层里要重新指一遍，
+ * 才拿得到 theme.css 给浮层恢复的不透明表面色。
+ */
+:root[data-bg] :is(
+    .s2-arr-dialog,
+    .s2-mk,
+    .s2-sfd,
+    .s2-sfd-rename,
+    .s2-roll-pop,
+    .s2-overflow,
+    .s2-inst-pick,
+    .s2-fx-panel,
+    .s2-ab,
+    .s2-acp
+) {
+    --s2-panel: var(--g-panel);
+    --s2-well: color-mix(in srgb, var(--g-bg) 72%, var(--g-panel));
+    --s2-raised: color-mix(in srgb, var(--g-text) 5%, var(--g-panel));
+    --s2-glass: var(--g-panel);
+    --s2-glass-strong: color-mix(in srgb, var(--g-panel) 96%, transparent);
+}
