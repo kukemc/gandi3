@@ -415,7 +415,8 @@ const FileEditor: React.FC<FileEditorProps> = ({fileId, preview, onReveal = reve
         const text = engine.vm.getGandiAssetById(file.id)?.asset?.decodeText?.() ?? '';
         toast.info(t('正在安装 {name}…', {name: file.fileName}));
         engine.vm.extensionManager
-            .loadExtensionURL(`data:text/javascript,${encodeURIComponent(text)}`)
+            // Must match the local-extension prefix accepted by ExtensionManager.
+            .loadExtensionURL(`data:text/javascript;charset=utf-8,${encodeURIComponent(text)}`)
             .then(() => toast.info(t('已安装 {name}', {name: file.fileName})))
             .catch((err: Error) => toast.warn(t('安装失败：{msg}', {msg: err.message})));
     }, [file]);

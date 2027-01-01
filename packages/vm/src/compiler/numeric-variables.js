@@ -405,6 +405,7 @@ const update = runtime => {
     }
     const stage = runtime.getTargetForStage();
     const instances = allTargetInstances(runtime);
+    const dataBreakpoints = runtime.debugger && runtime.debugger.dataBreakpoints;
 
     // Names that jsgen refuses to fold into numbers because they name a costume or sound.
     const unsafeNames = new Set();
@@ -482,7 +483,11 @@ const update = runtime => {
         for (const id in target.variables) {
             const v = target.variables[id];
             if (nonNumericIds.has(id)) continue; // leave instances as they are, see evict()
-            if (v.type !== '' || v.isCloud || !isNumericValue(v.value) ||
+            // A data breakpoint works by wrapping `variable.value`. Compiled writes
+            // to a numeric slot bypass that wrapper, so variables under observation
+            // must stay in plain mode (and compiled code must read `.value`).
+            if ((dataBreakpoints && dataBreakpoints.has(id)) ||
+                v.type !== '' || v.isCloud || !isNumericValue(v.value) ||
                 namedByExtensions.has(id) || namedByExtensions.has(v.name)) {
                 rejected.add(id);
             } else {
