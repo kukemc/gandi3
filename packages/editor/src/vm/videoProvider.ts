@@ -50,8 +50,6 @@ export class BrowserVideoProvider {
     enableVideo(): Promise<boolean> {
         if (this.disposed) return Promise.resolve(false);
         if (this.session) return this.session.promise;
-        this.onEnable();
-
         const devices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
         if (!devices || typeof devices.getUserMedia !== 'function' || typeof document === 'undefined') {
             this.onError(new Error('Camera access is not supported in this environment'));
@@ -104,6 +102,7 @@ export class BrowserVideoProvider {
                         }
                     });
                 }
+                this.onEnable();
                 return true;
             } catch (error) {
                 this.disableVideo();
@@ -214,7 +213,7 @@ export const installVideoProvider = (
     const device = runtime.ioDevices.video;
     let suspended = false;
     let pageHidden = false;
-    // Enabling video directly supersedes any earlier suspension.
+    // Only a successfully opened camera supersedes any earlier suspension.
     const provider: BrowserVideoProvider = new BrowserVideoProvider(onError, () => device.disableVideo(), () => {
         suspended = false;
         pageHidden = false;

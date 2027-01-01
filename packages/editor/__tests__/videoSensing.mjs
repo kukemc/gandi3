@@ -348,6 +348,31 @@ test('restoring a cached page reopens a camera that was turned on directly after
     assert.equal(f.env.calls.length,3);
 });
 
+test('a failed camera enable after Stop preserves restoration on the next green flag',async t=>{
+    const f=await fixture(t);
+    await f.add();
+    f.vm.stopAll();
+    f.installation.suspend();
+    assert.equal(live(f.env),0);
+
+    f.env.mode='deny';
+    assert.equal(await f.installation.provider.enableVideo(),false);
+    assert.equal(f.errors.length,1);
+    assert.equal(live(f.env),0);
+
+    window.dispatchEvent(Object.assign(new Event('pagehide'),{persisted:true}));
+    window.dispatchEvent(Object.assign(new Event('pageshow'),{persisted:true}));
+    await settle();await settle();
+    assert.equal(live(f.env),0,'returning to the page still keeps the stopped camera off');
+    assert.equal(f.env.calls.length,2);
+
+    f.env.mode='grant';
+    f.vm.greenFlag();await settle();await settle();
+    assert.equal(f.env.calls.length,3,'green flag retries the camera');
+    assert.equal(live(f.env),1);
+    assert.equal(f.video.videoReady,true);
+});
+
 test('unloading a project releases camera and renderer resources; saved projects restore their state',async t=>{
     const f=await fixture(t);
     const old=await f.add();
