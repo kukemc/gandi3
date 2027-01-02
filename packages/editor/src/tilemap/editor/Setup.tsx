@@ -13,6 +13,7 @@ import TileSheet, {rangeOfTile, tileAtSheetCell, type TileRange} from '../Palett
 import {update, type Session} from '../session';
 import {openInPaint} from './actions';
 import {terrainRegion} from './PaintBox';
+import {TilesetExportButton} from './TilesetIO';
 import {propertyBrush} from './propertyBrush';
 import {setUi, type Ui} from './state';
 import {freshMask, layoutById, layoutsSized, zoneAt} from './terrainEdit';
@@ -184,6 +185,7 @@ export const SetupSide: React.FC<Props> = ({spriteId, target, store, tileset, se
                         <button type="button" className="p2-text-button" disabled={readOnly} onClick={() => fileEl.current?.click()}>
                             <LuUpload size={14} />{t('替换图片')}
                         </button>
+                        <TilesetExportButton target={target} store={store} tileset={tileset} labeled />
                     </div>
                 </Fold>
             </div>
@@ -486,13 +488,19 @@ export const SetupView: React.FC<Props> = ({spriteId, target, store, tileset, se
     return (
         <div
             ref={viewEl}
-            className={`tme-setup-view${panning ? ' is-panning' : ''}`}
+            className={`tme-setup-view${panning || ui.setupTool === 'pan' ? ' is-panning' : ''}`}
             onPointerDownCapture={e => {
                 const el = viewEl.current;
                 // 中键、按住空格，或者在图外的空白处按下去：拖着走，不碰瓦片
                 // 留白长在 .tmx-sheet 上，按在留白里 target 是它
                 const blank = e.target === el || (e.target as Element).parentElement === el;
-                if (!el || !(e.button === 1 || (e.button === 0 && (spaceHeld.current || blank)))) {
+                if (ui.setupTool === 'pan' && e.button !== 0 && e.button !== 1) {
+                    // 抓手工具不改瓦片
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                }
+                if (!el || !(e.button === 1 || (e.button === 0 && (spaceHeld.current || blank || ui.setupTool === 'pan')))) {
                     return;
                 }
                 e.preventDefault();

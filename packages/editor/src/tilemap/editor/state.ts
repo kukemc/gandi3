@@ -8,12 +8,12 @@ import {useSyncExternalStore} from 'react';
  */
 
 /** 前六把只管「怎么画」格子；画像素改的是瓦片图。 */
-export type UiTool = 'brush' | 'rect' | 'bucket' | 'eraser' | 'picker' | 'select' | 'pixel';
+export type UiTool = 'brush' | 'rect' | 'bucket' | 'eraser' | 'picker' | 'select' | 'pixel' | 'pan';
 /** 画的工具往下画的是什么：就是左卡片的四个页签。 */
 export type Content = 'tiles' | 'terrain' | 'pattern' | 'tint';
 export type RectMode = 'fill' | 'outline' | 'line';
-export type MarkTool = 'pick' | 'place';
-export type SetupTool = 'look' | 'collide' | 'tag' | 'property' | 'terrain' | 'span';
+export type MarkTool = 'pick' | 'place' | 'pan';
+export type SetupTool = 'look' | 'collide' | 'tag' | 'property' | 'terrain' | 'span' | 'pan';
 export type Collide = 'none' | 'solid' | 'platform';
 
 /** 右卡片在看谁。 */

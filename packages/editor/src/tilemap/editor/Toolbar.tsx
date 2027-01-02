@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-    LuDices, LuFlipHorizontal2, LuFlipVertical2, LuGrid3X3, LuMapPin, LuMaximize, LuMinus, LuMousePointer2,
+    LuDices, LuFlipHorizontal2, LuHand, LuFlipVertical2, LuGrid3X3, LuMapPin, LuMaximize, LuMinus, LuMousePointer2,
     LuListPlus, LuPlus, LuRedo2, LuRotateCw, LuTag, LuTrash2, LuUndo2
 } from 'react-icons/lu';
 import {NumberField} from '@/paint2/ui/bits';
@@ -101,6 +101,23 @@ interface ToolsProps {
 /** 工具条：瓦片层七把，标记两把，瓦片集设置四把。 */
 export const Tools: React.FC<ToolsProps> = ({spriteId, session, ui, blocked, noPixels}) => {
     const pick = (tool: UiTool): void => setUi(spriteId, {tool});
+    const hand = (
+        <ToolButton
+            on={ui.setup ? ui.setupTool === 'pan' : ui.markers ? ui.markTool === 'pan' : ui.tool === 'pan'}
+            title={t('抓手：按住左键拖动画布  H')}
+            onClick={() => {
+                if (ui.setup) {
+                    setUi(spriteId, {setupTool: 'pan'});
+                } else if (ui.markers) {
+                    setUi(spriteId, {markTool: 'pan'});
+                } else {
+                    pick('pan');
+                }
+            }}
+        >
+            <LuHand size={18} />
+        </ToolButton>
+    );
     const toggles = (
         <>
             <Toggle on={session.showGrid} title={t('网格  #')}
@@ -132,6 +149,8 @@ export const Tools: React.FC<ToolsProps> = ({spriteId, session, ui, blocked, noP
                 <ToolButton on={ui.setupTool === 'span'} off={blocked} title={t('合成大瓦片：框住几格合成一块，或者按宽高一块块切开  G')} onClick={() => set('span')}>
                     <SpanIcon />
                 </ToolButton>
+                <div className="p2-sep" />
+                {hand}
             </div>
         );
     }
@@ -143,6 +162,7 @@ export const Tools: React.FC<ToolsProps> = ({spriteId, session, ui, blocked, noP
                 </ToolButton>
                 <ToolButton on={ui.markTool === 'place'} off={blocked} title={t('放置标记：单击为点，拖动为区域  B')}
                     onClick={() => setUi(spriteId, {markTool: 'place'})}><LuMapPin size={18} /></ToolButton>
+                {hand}
                 <div className="p2-sep" />
                 {toggles}
             </div>
@@ -174,6 +194,7 @@ export const Tools: React.FC<ToolsProps> = ({spriteId, session, ui, blocked, noP
             <ToolButton on={ui.tool === 'select'} title={t('选区  V')} onClick={() => pick('select')}>
                 {paintIcons.marquee}
             </ToolButton>
+            {hand}
             <div className="p2-sep" />
             {toggles}
         </div>

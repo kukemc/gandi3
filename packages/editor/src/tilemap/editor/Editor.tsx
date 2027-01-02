@@ -22,6 +22,7 @@ import MapStrip from './MapStrip';
 import PaintBox from './PaintBox';
 import {SetupSide, SetupView, clampSheetZoom} from './Setup';
 import SliceDialog from './SliceDialog';
+import {importTilesets} from './TilesetIO';
 import {setPrefs, setUi, usePrefs, useUi, type Ui} from './state';
 import {Hud, ToolOptions, Tools, rotated} from './Toolbar';
 import './editor.css';
@@ -40,7 +41,7 @@ const NARROW = 760;
 /** 外壳的六把工具 + 页签 + 选中的行，折成画布认的那一把。 */
 const toolFor = (ui: Ui, flat: boolean): Tool => {
     if (ui.markers) {
-        return 'object';
+        return ui.markTool === 'pan' ? 'pan' : 'object';
     }
     if (ui.tool === 'brush') {
         return ui.content === 'terrain' && flat ? 'terrain' : ui.content === 'tint' ? 'tint' : 'brush';
@@ -183,9 +184,14 @@ const Editor: React.FC<{
     const fail = (error: unknown): void => {
         toast.error((error as Error).message || t('无法添加瓦片集'));
     };
-    const onAddTileset = (from: {kind: 'file'; file: File} | {kind: 'costume'; name: string} | {kind: 'blank'}): void => {
+    const onAddTileset = (from: {kind: 'file'; file: File} | {kind: 'costume'; name: string} | {kind: 'blank'} |
+        {kind: 'tileset'; file: File}): void => {
         const size = tileset?.tileWidth ?? map.tileWidth;
-        if (from.kind === 'file') {
+        if (from.kind === 'tileset') {
+            importTilesets(target, from.file).then(made => {
+                if (made[0]) adopt(made[0]);
+            }, fail);
+        } else if (from.kind === 'file') {
             setSlicing(from.file);
         } else if (from.kind === 'costume') {
             adopt(addTilesetFromCostume(target, from.name, {
@@ -216,6 +222,9 @@ const Editor: React.FC<{
     const explain = (e: React.PointerEvent): void => {
         const el = e.target as HTMLElement;
         if (!el.classList?.contains('tmx-overlay') || e.button !== 0 || ui.setup) {
+            return;
+        }
+        if (toolFor(ui, isFlat(map)) === 'pan') {
             return;
         }
         if (readOnly) {
@@ -300,6 +309,17 @@ const Editor: React.FC<{
         }
         // 这几个不改东西，只读时也能用
         if (!ctrl && !e.altKey) {
+            if (key === 'h') {
+                if (ui.setup) {
+                    setUi(spriteId, {setupTool: 'pan'});
+                } else if (ui.markers) {
+                    setUi(spriteId, {markTool: 'pan'});
+                } else {
+                    setUi(spriteId, {tool: 'pan'});
+                }
+                done();
+                return;
+            }
             if (key === '1') {
                 if (ui.setup) {
                     setUi(spriteId, {setupZoom: 1});

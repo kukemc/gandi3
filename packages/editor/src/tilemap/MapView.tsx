@@ -10,6 +10,7 @@ import {
     type MapObject, type Terrain, type Tilemap, type TileLayer, type TilemapStore, type Tileset
 } from './api';
 import {polygonOf, tracePolygon} from './shapes';
+import {isPanGesture, mapCursor, panCamera} from './pan';
 import {drawTileImage, markColour} from './editor/thumbs';
 import {
     Stroke, brushFor, floodCells, lineCells, stampCell, stampFromCells, type Brush
@@ -75,7 +76,7 @@ export interface MapViewOptions {
     /** 矩形、油漆桶往下画的是什么：瓦片（默认）、手上的地形、手上的染色。 */
     content?: 'tiles' | 'terrain' | 'tint';
     /** 物件工具只选和挪（'pick'），还是点空地就放一个（'place'，默认）。 */
-    markTool?: 'pick' | 'place';
+    markTool?: 'pick' | 'place' | 'pan';
     /** 放下去的标记带着这个角色（「摆角色」）。 */
     markSprite?: string | null;
     /** 不画标记，也点不中它们。 */
@@ -848,6 +849,9 @@ const MapView: React.FC<MapViewProps> = props => {
             c.stroke();
             c.restore();
         };
+        if (tool === 'pan') {
+            return;
+        }
         if (tool === 'pixel') {
             drawPixels(c);
             return;
@@ -1176,12 +1180,16 @@ const MapView: React.FC<MapViewProps> = props => {
             shift: e.shiftKey !== Boolean(p.options?.rectOutline)
         };
         // 只能看的人（协作里没有编辑角色的权限）：拖动就是挪画布
-        if (e.button === 1 || spaceHeld.current || p.readOnly) {
+        if (isPanGesture(e.button, p.session.tool, spaceHeld.current, Boolean(p.readOnly))) {
             drag.current = {...base, kind: 'pan'};
             setCursor('grabbing');
             return;
         }
         const tool = p.session.tool;
+        // 抓手工具下右键也不擦除
+        if (tool === 'pan') {
+            return;
+        }
         if (tool === 'object') {
             if (e.button !== 0) {
                 return;
@@ -1414,17 +1422,14 @@ const MapView: React.FC<MapViewProps> = props => {
             reportHover(at.c, at.r, at.x, at.y);
         }
         if (!d) {
-            setCursor(spaceHeld.current ? 'grab' : p.session.tool === 'select' ? 'default' : 'crosshair');
+            setCursor(mapCursor(p.session.tool, spaceHeld.current, false, p.readOnly));
             if (moved) {
                 redraw.current();
             }
             return;
         }
         if (d.kind === 'pan') {
-            update(p.spriteId, {
-                camX: d.startCam.x - ((v.x - d.startView.x) / zoom),
-                camY: d.startCam.y + ((v.y - d.startView.y) / zoom)
-            });
+            update(p.spriteId, panCamera(d.startCam, d.startView, v, zoom));
             return;
         }
         if (!moved) {
@@ -1468,7 +1473,7 @@ const MapView: React.FC<MapViewProps> = props => {
             return;
         }
         if (d.kind === 'pan') {
-            setCursor(spaceHeld.current ? 'grab' : 'crosshair');
+            setCursor(mapCursor(p.session.tool, spaceHeld.current, false, p.readOnly));
             return;
         }
         if (d.kind === 'pixel' || d.kind === 'ink') {
@@ -1618,7 +1623,8 @@ const MapView: React.FC<MapViewProps> = props => {
         const up = (e: KeyboardEvent): void => {
             if (e.code === 'Space') {
                 spaceHeld.current = false;
-                setCursor(P.current.session.tool === 'select' ? 'default' : 'crosshair');
+                const p = P.current;
+                setCursor(mapCursor(p.session.tool, false, drag.current?.kind === 'pan', p.readOnly));
             }
         };
         window.addEventListener('keydown', down);
@@ -1628,6 +1634,12 @@ const MapView: React.FC<MapViewProps> = props => {
             window.removeEventListener('keyup', up);
         };
     }, []);
+
+    // 换工具时鼠标还没动，光标也要跟着换
+    useEffect(() => {
+        const p = P.current;
+        setCursor(mapCursor(p.session.tool, spaceHeld.current, drag.current?.kind === 'pan', p.readOnly));
+    }, [props.session.tool, props.readOnly]);
 
     return (
         <div className="tmx-view" ref={viewEl}>
@@ -1643,6 +1655,9 @@ const MapView: React.FC<MapViewProps> = props => {
                     if (drag.current?.kind === 'pixel') {
                         drag.current = null;
                         cancelStroke();
+                    } else if (drag.current?.kind === 'pan') {
+                        drag.current = null;
+                        setCursor(mapCursor(P.current.session.tool, spaceHeld.current, false, P.current.readOnly));
                     }
                 }}
                 onPointerLeave={() => {

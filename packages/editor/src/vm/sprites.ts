@@ -7,6 +7,7 @@ import {isImageFile, parseCostumeFiles, uploadSprite} from './upload';
 import {withCostumeKeys} from './tree';
 import {displayName} from './displayName';
 import {allowTakeOut} from '@/client/sourcePolicy';
+import {flushEditors} from '@/paint2/ui/editorSync';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -199,8 +200,11 @@ export const addModule = async (name: string): Promise<void> => {
     ownFirstCostume(engine.vm.editingTarget);
 };
 
-export const duplicateSprite = (targetId: string): Promise<void> =>
-    engine.vm.duplicateSprite(targetId);
+export const duplicateSprite = (targetId: string): Promise<void> => {
+    // 地图角色的瓦片图刚画过、还没存回造型：先存，副本才拿得到最新的图
+    if (targetById(targetId)?.sprite?.tilemap) flushEditors();
+    return engine.vm.duplicateSprite(targetId);
+};
 
 /**
  * Move a sprite to another place in the list.

@@ -310,13 +310,32 @@ class Sprite {
             return newSound;
         });
 
-        // 地图一起复制：图块集按造型的名字找图，复制出来的造型同名，所以接得上
+        // 地图一起复制：先按原来的规则找到瓦片集实际用的造型，再接到副本自己的那张造型上。
+        // 造型改过名时，瓦片集里记的名字可能是旧的，不能只按名字找。
+        const bindTilesets = [];
         if (this.tilemap) {
             newSprite.tilemap = this.tilemap.clone();
-            for (const tileset of newSprite.tilemap.tilesets) tileset.costumeId = null;
+            newSprite.tilemap.tilesets.forEach((tileset, i) => {
+                const original = this.tilemap.tilesets[i];
+                let index = this.costumes_.findIndex(costume => costume.id && costume.id === original.costumeId);
+                if (index < 0) index = this.costumes_.findIndex(costume => costume.name === original.costumeName);
+                const copied = index >= 0 ? newSprite.costumes_[index] : null;
+                tileset.costumeId = null;
+                if (copied) {
+                    const bind = () => {
+                        tileset.costumeId = copied.id || null;
+                        tileset.costumeName = copied.name;
+                    };
+                    bind();
+                    bindTilesets.push(bind);
+                }
+            });
         }
 
-        return Promise.all(assetPromises).then(() => newSprite);
+        return Promise.all(assetPromises).then(() => {
+            for (const bind of bindTilesets) bind();
+            return newSprite;
+        });
     }
 
     dispose () {
