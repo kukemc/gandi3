@@ -10569,5 +10569,22 @@
   "内容较多，已显示前 {n} 行": "Showing the first {n} rows",
   "显示更多内容": "Show more content",
   "收起 {name}": "Collapse {name}",
-  "展开 {name}": "Expand {name}"
+  "展开 {name}": "Expand {name}",
+  "扩展源码不能为空": "Extension source code cannot be empty.",
+  "扩展源码包含无效的 Unicode 字符": "The extension source code contains invalid Unicode characters.",
+  "一次只能安装一个扩展文件": "Only one extension file can be installed at a time.",
+  "请选择一个 .js 扩展文件": "Select a .js extension file.",
+  "只能读取 .js 扩展文件": "Only .js extension files can be read.",
+  "无法读取扩展文件": "The extension file could not be read.",
+  "扩展文件不是有效的 UTF-8 文本": "The extension file is not valid UTF-8 text.",
+  "扩展文件为空": "The extension file is empty.",
+  "扩展网址": "Extension URL",
+  "粘贴源码": "Paste source code",
+  "请输入扩展网址或 ID": "Enter an extension URL or ID.",
+  "扩展安装失败：{error}": "Extension installation failed: {error}",
+  "扩展安装方式": "Extension installation method",
+  "将 .js 扩展文件拖到这里": "Drop a .js extension file here",
+  "正在读取扩展文件…": "Reading extension file…",
+  "粘贴完整的 JavaScript 扩展源码": "Paste the complete JavaScript extension source code",
+  "松开即可读取 .js 扩展文件": "Release to read the .js extension file"
 }

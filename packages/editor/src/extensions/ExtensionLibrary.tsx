@@ -9,7 +9,7 @@ import docIcon from '@/ui/icons/doc.svg';
 import {useDismissBlocklyChaff} from '@/ui/blocklyChaff';
 import {releaseThumbStage} from '@/blocks/blockThumbs';
 import ExtensionDetail from './ExtensionDetail';
-import {hasMarketplace} from './marketplace';
+import CustomExtensionDialog from './CustomExtensionDialog';
 import {extensionDocsURL} from '@/config/site';
 import './library.css';
 import {t as i18nT, tm} from '@/i18n';
@@ -120,11 +120,6 @@ const ExtensionLibrary: React.FC<{onClose: () => void}> = ({onClose}) => {
     /** Just finished installing, for the one-shot ring; cleared on a timer. */
     const [cheered, setCheered] = useState<string | null>(null);
     const [urlPromptEntry, setUrlPromptEntry] = useState<ExtensionEntry | null>(null);
-    const [urlPromptValue, setUrlPromptValue] = useState('');
-    const [sourcePromptValue, setSourcePromptValue] = useState('');
-    const urlPromptInput = useRef<HTMLInputElement>(null);
-    const pendingFile = useRef<File | null>(null);
-    const [fileError, setFileError] = useState(false);
     const grid = useRef<HTMLDivElement>(null);
 
     /*
@@ -255,12 +250,6 @@ const ExtensionLibrary: React.FC<{onClose: () => void}> = ({onClose}) => {
         return () => window.removeEventListener('keydown', onKey);
     }, [onClose, urlPromptEntry, detailKey]);
 
-    useEffect(() => {
-        if (urlPromptEntry) {
-            window.requestAnimationFrame(() => urlPromptInput.current?.focus());
-        }
-    }, [urlPromptEntry]);
-
     const tags = useMemo(() => {
         const declared = new Map<string, number>();
         for (const entry of entries) {
@@ -363,37 +352,10 @@ const ExtensionLibrary: React.FC<{onClose: () => void}> = ({onClose}) => {
 
     const add = (entry: ExtensionEntry): void => {
         if (entry.promptForUrl) {
-            pendingFile.current = null;
-            setFileError(false);
-            setUrlPromptValue('');
-            setSourcePromptValue('');
             setUrlPromptEntry(entry);
             return;
         }
         installEntry(entry);
-    };
-
-    const submitUrlPrompt = (e: React.FormEvent): void => {
-        e.preventDefault();
-        if (!urlPromptEntry) {
-            return;
-        }
-        /*
-         * 三种都收：.js 网址、扩展集市的扩展 ID、集市页面地址（后两种要部署配置了集市）。
-         *
-         * 底下先原样交给 VM（内置和官方扩展按 id 就能找到），失败了再拿 id 去
-         * 问集市要真正的代码地址；填的要是集市页面地址，先翻成 id。见 marketplace。
-         */
-        const typed = urlPromptValue.trim();
-        const source = sourcePromptValue;
-        if (!typed && !source.trim()) return;
-        const entry = urlPromptEntry;
-        setUrlPromptEntry(null);
-        if (source.trim()) {
-            installEntry(entry, `data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
-        } else {
-            installEntry(entry, typed);
-        }
     };
 
     const remove = (entry: ExtensionEntry): void => {
@@ -451,88 +413,13 @@ const ExtensionLibrary: React.FC<{onClose: () => void}> = ({onClose}) => {
               * 空白在宽屏上是内容两侧那两条几百像素的边，够大也够明确。
               */}
             {urlPromptEntry ? (
-                <div className="extlib-prompt-backdrop" role="presentation">
-                    <form
-                        className="extlib-prompt"
-                        role="dialog"
-                        aria-modal="true"
-                        aria-labelledby="extlib-prompt-title"
-                        aria-describedby="extlib-prompt-help"
-                        onSubmit={submitUrlPrompt}
-                    >
-                        <h2 id="extlib-prompt-title">{i18nT('安装扩展')}</h2>
-                        <p id="extlib-prompt-help">
-                            {hasMarketplace()
-                                ? i18nT('输入扩展网址，或扩展集市中的扩展 ID')
-                                : i18nT('输入扩展网址')}
-                        </p>
-                        <input
-                            ref={urlPromptInput}
-                            type="text"
-                            value={urlPromptValue}
-                            aria-label={i18nT('扩展网址或 ID')}
-                            onChange={e => {
-                                pendingFile.current = null;
-                                setFileError(false);
-                                setSourcePromptValue('');
-                                setUrlPromptValue(e.target.value);
-                            }}
-                        />
-                        <p className="extlib-prompt-or">{i18nT('或粘贴扩展源码')}</p>
-                        <textarea
-                            className="extlib-prompt-source"
-                            value={sourcePromptValue}
-                            aria-label={i18nT('扩展源码')}
-                            rows={7}
-                            spellCheck={false}
-                            onChange={e => {
-                                pendingFile.current = null;
-                                setFileError(false);
-                                setUrlPromptValue('');
-                                setSourcePromptValue(e.target.value);
-                            }}
-                        />
-                        <label className="extlib-prompt-file">
-                            {i18nT('从文件读取 .js 扩展')}
-                            <input
-                                type="file"
-                                accept=".js,text/javascript,application/javascript"
-                                onChange={async e => {
-                                    const file = e.currentTarget.files?.[0];
-                                    e.currentTarget.value = '';
-                                    if (!file) return;
-                                    pendingFile.current = file;
-                                    setUrlPromptValue('');
-                                    setSourcePromptValue('');
-                                    setFileError(false);
-                                    try {
-                                        const contents = await file.text();
-                                        if (pendingFile.current !== file) return;
-                                        setSourcePromptValue(contents);
-                                        setFileError(!contents.trim());
-                                    } catch {
-                                        if (pendingFile.current === file) setFileError(true);
-                                    }
-                                }}
-                            />
-                        </label>
-                        {fileError && <p role="alert">{i18nT('无法读取扩展文件或文件为空')}</p>}
-                        <p>{i18nT('仅安装可信扩展。源码会随作品保存，请勿包含密钥。')}</p>
-                        <div className="extlib-prompt-actions">
-                            <button
-                                type="button"
-                                className="extlib-prompt-cancel"
-                                onClick={() => setUrlPromptEntry(null)}
-                            >
-                                {i18nT('取消')}
-                            </button>
-                            <button type="submit" className="extlib-prompt-submit"
-                                disabled={!urlPromptValue.trim() && !sourcePromptValue.trim()}>
-                                {i18nT('安装')}
-                            </button>
-                        </div>
-                    </form>
-                </div>
+                <CustomExtensionDialog
+                    entry={urlPromptEntry}
+                    onClose={() => setUrlPromptEntry(null)}
+                    onStart={() => setFailed(null)}
+                    onFinished={refresh}
+                    onLateError={setFailed}
+                />
             ) : null}
 
             {detailEntry ? (

@@ -332,7 +332,8 @@ export const install = async (entry: ExtensionEntry, url?: string, options: {gua
          * 专门answer这一问，网址就走它。
          */
         const em = engine.vm.extensionManager;
-        const ok = /^https?:\/\//i.test(target) || target.startsWith('/')
+        const ok = /^https?:\/\//i.test(target) || target.startsWith('/') ||
+            target.startsWith('data:text/javascript;charset=utf-8,')
             ? (em.isExtensionURLLoaded?.(target) ?? em.isExtensionLoaded(target))
             : em.isExtensionLoaded(target);
         if (!ok) {
