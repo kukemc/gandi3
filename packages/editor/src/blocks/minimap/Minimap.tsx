@@ -130,6 +130,10 @@ const collect = (ws: Any, skip: Set<Any> | null): Landmark[] => {
         if (block.isShadow?.() || block.isInsertionMarker?.()) {
             continue;
         }
+        // 折叠起来的代码框把成员积木摘出了文档，工作区上看不见它们，地图上也不画。
+        if (block.getTopFrame?.()?.isCollapsed) {
+            continue;
+        }
         const xy = block.getRelativeToSurfaceXY?.();
         const w = Number(block.width);
         const h = Number(block.height);
@@ -213,8 +217,104 @@ const noteColourOf = (ws: Any): string => {
     return fill && fill !== 'none' ? fill : '#fef49c';
 };
 
-const boundsOf = (marks: Landmark[], notes: Note[]): Box | null => {
+/** 一个代码框在地图上的样子。 */
+interface FrameMark {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    /** 框自己的颜色，CSS 颜色串。 */
+    colour: string;
+}
+
+/** 折叠起来的代码框画成的那一条有多高，库没给时的兜底（Blockly.Frame.COLLAPSED_HEIGHT）。 */
+const COLLAPSED_FRAME_HEIGHT = 32;
+
+/** 代码框的颜色在库里存成 "r, g, b"。 */
+const frameColour = (colour: unknown): string => {
+    const text = typeof colour === 'string' ? colour.trim() : '';
+    if (/^\d+\s*,\s*\d+\s*,\s*\d+$/.test(text)) {
+        return 'rgb(' + text + ')';
+    }
+    return text || 'rgb(45, 140, 255)';
+};
+
+/**
+ * 工作区里的代码框。
+ *
+ * 矩形就是库保存的那个（rect_）：左上角和工作区里画出来的填色一致，折叠起来时高度
+ * 只剩那一条（COLLAPSED_HEIGHT），矩形本身不变。用户正在画、还没松手的框也算，
+ * 画到多大地图上就跟到多大。
+ */
+const collectFrames = (ws: Any): FrameMark[] => {
+    const frames: Any[] = ws.getTopFrames ? ws.getTopFrames(false) : [];
+    const out: FrameMark[] = [];
+    const short = Number((window as Any).Blockly?.Frame?.COLLAPSED_HEIGHT) || COLLAPSED_FRAME_HEIGHT;
+    for (const frame of frames) {
+        if (!frame || frame.workspace !== ws) {
+            continue;
+        }
+        let rect: Any;
+        try {
+            rect = frame.getBoundingFrameRect?.();
+        } catch {
+            continue;
+        }
+        let x = Number(rect?.x);
+        let y = Number(rect?.y);
+        const w = Number(rect?.width);
+        let h = Number(rect?.height);
+        if (frame.isCollapsed) {
+            h = Math.min(h, short);
+        }
+        // 拖框期间矩形还停在起点，画面上的框跟着拖动层走，这里补上那段位移。
+        if (frame.isDragging_ && frame.dragBundle_) {
+            const shift = frameDragShift(ws, frame);
+            x += shift.x;
+            y += shift.y;
+        }
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !(w > 0) || !(h > 0) ||
+            !Number.isFinite(w) || !Number.isFinite(h)) {
+            continue;
+        }
+        out.push({x, y, w, h, colour: frameColour(frame.color)});
+    }
+    return out;
+};
+
+/** 正被拖着的代码框此刻离开起点多远，工作区单位。 */
+const frameDragShift = (ws: Any, frame: Any): {x: number; y: number} => {
+    try {
+        const surface = ws.blockDragSurface_;
+        const bundle = frame.dragBundle_;
+        if (surface && bundle.parentNode === surface.getGroup?.()) {
+            const t = surface.getSurfaceTranslation();
+            return {x: Number(t.x) || 0, y: Number(t.y) || 0};
+        }
+        const m = /translate\(\s*(-?[\d.]+)[,\s]+(-?[\d.]+)/.exec(bundle.getAttribute?.('transform') || '');
+        return m ? {x: Number(m[1]) || 0, y: Number(m[2]) || 0} : {x: 0, y: 0};
+    } catch {
+        return {x: 0, y: 0};
+    }
+};
+
+/**
+ * 有没有代码框正被拖着、拉着边改大小，或者正在画。
+ *
+ * 这几种时候库不发事件：拖框只挪拖动层，改大小和画框只改矩形，都要等松手才发。
+ * 拖框时成员积木的坐标倒是跟着拖动层走（getRelativeToSurfaceXY 会加上拖动层的位移），
+ * 所以只要在按着的时候每帧重画积木层，框和里面的积木就一起跟着走。
+ */
+const framesInHand = (ws: Any): boolean => {
+    const frames: Any[] = ws.getTopFrames ? ws.getTopFrames(false) : [];
+    return frames.some(frame => frame && (frame.isDragging_ || frame.resizing_ || frame.rendered === false));
+};
+
+const boundsOf = (marks: Landmark[], notes: Note[], frames: FrameMark[] = []): Box | null => {
     let box: Box | null = null;
+    for (const frame of frames) {
+        box = unionOf(box, boxOf({left: frame.x, top: frame.y, width: frame.w, height: frame.h}));
+    }
     for (const mark of marks) {
         box = unionOf(box, boxOf({left: mark.x, top: mark.y, width: mark.w, height: mark.h}));
     }
@@ -358,7 +458,8 @@ const Minimap: React.FC<{
             // 被拖的那串不进积木层（它每帧都在动），由 draw 另画一块矩形
             const marks = collect(ws, dragged ? new Set(dragged.getDescendants?.(false) ?? [dragged]) : null);
             const notes = collectNotes(ws);
-            const box = boundsOf(marks, notes);
+            const frames = collectFrames(ws);
+            const box = boundsOf(marks, notes, frames);
             if (!box) {
                 layer = null;
                 return;
@@ -386,6 +487,27 @@ const Minimap: React.FC<{
             }
             ctx.setTransform(1, 0, 0, 1, 0, 0);
             ctx.clearRect(0, 0, width, height);
+            /*
+             * 代码框画在最底下，和工作区里一样：一层淡淡的框色加一圈框色的边，框里的
+             * 积木照样看得清，框本身又是一块认得出颜色的区域。不画标题。
+             */
+            if (frames.length) {
+                const line = Math.max(1, minimum * 0.8);
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.lineWidth = line;
+                for (const frame of frames) {
+                    const pixel = rasterMarker({left: frame.x, top: frame.y, width: frame.w, height: frame.h},
+                        raster, scale, minimum);
+                    ctx.fillStyle = frame.colour;
+                    ctx.strokeStyle = frame.colour;
+                    ctx.globalAlpha = 0.24;
+                    ctx.fillRect(pixel.left, pixel.top, pixel.width, pixel.height);
+                    ctx.globalAlpha = 0.95;
+                    ctx.strokeRect(pixel.left + (line / 2), pixel.top + (line / 2),
+                        Math.max(0, pixel.width - line), Math.max(0, pixel.height - line));
+                }
+                ctx.globalAlpha = 1;
+            }
             for (const mark of marks) {
                 ctx.fillStyle = mark.colour;
                 // 小于一像素时路径会被抗锯齿抹掉，改画最小位置标记；仍只在积木变化时重建。
@@ -428,7 +550,7 @@ const Minimap: React.FC<{
                 }
                 ctx.globalAlpha = 1;
             }
-            layer = {canvas: target, box, raster, count: marks.length + notes.length};
+            layer = {canvas: target, box, raster, count: marks.length + notes.length + frames.length};
         };
 
         /**
@@ -563,6 +685,10 @@ const Minimap: React.FC<{
                 builtAt = 0;
             }
             const live = pointerHeld() && Boolean(dragged || ws.isDragging?.());
+            // 拖框、拉框、画框期间库不发事件，按着的时候每帧重画，见 framesInHand。
+            if (pointerHeld() && framesInHand(ws)) {
+                marksDirty = true;
+            }
 
             if (marksDirty && now - builtAt >= rebuildGap(layer ? layer.count : 0)) {
                 rebuild(now);
