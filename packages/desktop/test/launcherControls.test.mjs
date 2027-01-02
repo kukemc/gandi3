@@ -9,13 +9,31 @@ const load = async path => {
     return import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 };
 
-test('browser menu suppressed without consuming editor or clipboard events', async () => {
-    const {suppressBrowserMenu} = await load('../src/contextMenu.ts');
+test('browser menu suppressed everywhere in capture phase without consuming editor events', async () => {
+    const {suppressBrowserMenu, installBrowserMenuSuppression} = await load('../src/contextMenu.ts');
     let blocked = 0;
+    let stopped = 0;
     for (const target of [{}, {isContentEditable: true}, {closest: () => ({})}]) {
-        suppressBrowserMenu({target, preventDefault: () => blocked++});
+        suppressBrowserMenu({
+            target,
+            preventDefault: () => blocked++,
+            stopPropagation: () => stopped++
+        });
     }
-    assert.equal(blocked, 1);
+    assert.equal(blocked, 3);
+    assert.equal(stopped, 0, 'editor contextmenu handlers still receive the event');
+
+    const listeners = [];
+    globalThis.window = {addEventListener: (type, fn, capture) => listeners.push({type, fn, capture})};
+    try {
+        installBrowserMenuSuppression();
+        installBrowserMenuSuppression();
+        assert.equal(listeners.length, 1);
+        assert.equal(listeners[0].type, 'contextmenu');
+        assert.equal(listeners[0].capture, true);
+    } finally {
+        delete globalThis.window;
+    }
 });
 
 test('cover export crops centrally, limits size and releases decoded pixels', async t => {

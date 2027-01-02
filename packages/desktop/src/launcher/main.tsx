@@ -2,9 +2,9 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import LauncherApp from './LauncherApp';
 import './launcher.css';
-import {suppressBrowserMenu} from '../contextMenu';
+import {installBrowserMenuSuppression} from '../contextMenu';
 
-window.addEventListener('contextmenu', suppressBrowserMenu);
+installBrowserMenuSuppression();
 const root = document.getElementById('root');
 if (!root) {
     throw new Error('no #root element in launcher.html');
