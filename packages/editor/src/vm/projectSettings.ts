@@ -10,9 +10,9 @@ import {setEnhancedBlocksSource} from '@/blocks/enhancedBlocks';
  * 同一个作品，帧率和克隆体上限必须还是作者定的那些，否则同一份代码在两个人手里跑出
  * 两种结果。
  *
- * 存在哪：运行期把它们写进入口场景舞台上的一条配置注释里（TurboWarp 那套格式），
- * 保存时只写和默认值不同的那几项，见 `scratch-vm` 的 `generateDifferingProjectOptions`。
- * 所以这里不自己存，只是把 VM 上分散的几个开关收成一份。
+ * 存在哪：运行期把它们全部显式写进入口场景舞台上的一条配置注释里（TurboWarp 那套格式），
+ * 连等于默认值的项也写明，见 `scratch-vm` 的 `generateProjectOptions`。这样默认值随版本变化时
+ * 作品也不丢设置；这里不自己存，只是把 VM 上分散的几个开关收成一份。
  */
 
 export interface ProjectSettings {

@@ -216,6 +216,20 @@ class Engine {
         watchHqForCanvasExtensions(this.vm);
         // 默认开着的编译模式得真的传给 VM —— 光把字段设成 true 只是让按钮亮着。
         this.vm.setCompilerOptions({enabled: this.compiled, warpTimer: true});
+        // 作品自己的配置注释在载入时会直接改 VM 的编译/加速状态，同步回引擎的按钮状态，
+        // 免得舞台条显示的和实际跑的不一致（后续从注释恢复设置时尤其要紧）。
+        this.vm.on('COMPILER_OPTIONS_CHANGED', (options: {enabled?: boolean}) => {
+            this.compiled = Boolean(options.enabled);
+            this.announceModes();
+        });
+        this.vm.on('TURBO_MODE_ON', () => {
+            this.turbo = true;
+            this.announceModes();
+        });
+        this.vm.on('TURBO_MODE_OFF', () => {
+            this.turbo = false;
+            this.announceModes();
+        });
         // 社区扩展装载时从 QUESTION 监听器上偷 VM，见 vm/question：得在任何扩展
         // 装之前就挂好，而且不能跟着舞台面板走。
         installQuestionCarrier(this.vm);

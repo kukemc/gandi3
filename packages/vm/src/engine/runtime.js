@@ -5282,8 +5282,9 @@ class Runtime extends EventEmitter {
     _generateAllProjectOptions () {
         return {
             framerate: this.frameLoop.framerate,
-            interpolationFolders: this.interpolationFolders,
-            runtimeOptions: this.runtimeOptions,
+            // 拷贝嵌套对象：_defaultStoredSettings 必须是构造那一刻的快照，不能和活对象共享引用
+            interpolationFolders: Object.assign({}, this.interpolationFolders),
+            runtimeOptions: Object.assign({}, this.runtimeOptions),
             interpolation: this.interpolationEnabled,
             enhancedBlocks: this.enhancedBlocks,
             rendererPreference: this.rendererPreference,
@@ -5293,6 +5294,21 @@ class Runtime extends EventEmitter {
             width: this.stageWidth,
             height: this.stageHeight
         };
+    }
+
+    /**
+     * 写进作品配置注释的完整设置：每一项都显式写明，连等于默认值的项也不省。
+     *
+     * 只写「和默认值不同的项」有个隐患：默认值的定义一变（升级、换版本、不同端打开），
+     * 老作品里没写明的那几项就会被新默认值盖掉，用户看到的就是「设置全没了」。
+     * 全部写明之后，作品自己带着完整答案，重启或换版本打开都还是当初那一套。
+     */
+    generateProjectOptions () {
+        const options = this._generateAllProjectOptions();
+        if (Object.keys(options.interpolationFolders).length === 0) {
+            delete options.interpolationFolders;
+        }
+        return options;
     }
 
     generateDifferingProjectOptions () {
@@ -5324,7 +5340,7 @@ class Runtime extends EventEmitter {
     }
 
     storeProjectOptions () {
-        const options = this.generateDifferingProjectOptions();
+        const options = this.generateProjectOptions();
         // TODO: translate
         const text = `Configuration for https://gandi.kuke.ink/\nYou can move, resize, and minimize this comment, but don't edit it by hand. This comment can be deleted to remove the stored settings.\n${ExtendedJSON.stringify(options)}${COMMENT_CONFIG_MAGIC}`;
         const existingComment = this.findProjectOptionsComment();
