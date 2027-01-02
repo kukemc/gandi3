@@ -134,6 +134,24 @@ Blockly.BlockDragger = function(block, workspace) {
   this.startFrame_ = frame ? frame.id : undefined;
 
   /**
+   * The frame of the block or its parent stack before dragging detached it.
+   * Only the highlight uses this snapshot; the actual drop keeps its own rules.
+   * @type {?Blockly.Frame}
+   * @package
+   */
+  this.highlightSourceFrame_ = this.draggingBlock_.getTopFrame() || null;
+
+  /** @type {?string} @package */
+  this.highlightSourceDocument_ = workspace.documentId || null;
+
+  /**
+   * Other stacks moved along with this one by a multi-selection drag.
+   * @type {!Array.<!Object>}
+   * @package
+   */
+  this.highlightFollowers_ = [];
+
+  /**
    * A list of all of the icons (comment, warning, and mutator) that are
    * on this block and its descendants.  Moving an icon moves the bubble that
    * extends from it if that bubble is open.
@@ -141,6 +159,49 @@ Blockly.BlockDragger = function(block, workspace) {
    * @private
    */
   this.dragIconData_ = this.draggingBlock_.initIconData();
+};
+
+/** Whether a target frame is the one a stack originally came from. @package */
+Blockly.BlockDragger.prototype.isSourceFrame_ = function(target, source) {
+  if (!target || !source) {
+    return false;
+  }
+  if (target === source) {
+    return true;
+  }
+  // Two views of the same document can show the same frame.
+  return !!(this.highlightSourceDocument_ && target.workspace &&
+      target.workspace.documentId === this.highlightSourceDocument_ &&
+      target.id === source.id);
+};
+
+/** In a mixed selection, does another stack bring a new member into the target? @package */
+Blockly.BlockDragger.prototype.hasIncomingFollower_ = function(workspace, target) {
+  var lead = this.draggingBlock_;
+  if (!lead || !this.highlightFollowers_.length) {
+    return false;
+  }
+  var at = lead.getRelativeToSurfaceXY();
+  for (var i = 0; i < this.highlightFollowers_.length; i++) {
+    var row = this.highlightFollowers_[i];
+    var other = row.block;
+    if (!other.workspace || other.workspace !== workspace ||
+        this.isSourceFrame_(target, row.frame)) {
+      continue;
+    }
+    var position = {x: at.x + row.dx, y: at.y + row.dy};
+    var proxy = {
+      frame_: other.frame_,
+      width: other.width,
+      height: other.height,
+      getRemovableToFrame: other.getRemovableToFrame.bind(other),
+      getRelativeToSurfaceXY: (function(pos) { return function() { return pos; }; })(position)
+    };
+    if (workspace.frameForDrop(proxy) === target) {
+      return true;
+    }
+  }
+  return false;
 };
 
 /**
@@ -833,7 +894,7 @@ Blockly.BlockDragger.prototype.dragBlock = function(e, currentDragDeltaXY) {
   // it.  A few frames tested against one point; nothing that scales with the
   // size of the workspace.
   if (this.workspace_.highlightFrameForBlock) {
-    this.workspace_.highlightFrameForBlock(this.draggingBlock_);
+    this.workspace_.highlightFrameForBlock(this.draggingBlock_, this);
   }
 
   // 让宿主知道指针现在在哪:落在注释里已有的那段积木上时它会亮一下,好让人看出松手

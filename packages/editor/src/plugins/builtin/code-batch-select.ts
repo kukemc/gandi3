@@ -820,6 +820,7 @@ export default definePlugin({
             ctrlClick = null;
             prune();
             let block = this.targetBlock_;
+            let detachedSources: Array<{block: Any; frame: Any}> | null = null;
             if (block && !this.flyout_) {
                 if (!blockly.Events.getGroup()) {
                     // 这一整趟算一次操作，撤销时一起回去。
@@ -868,6 +869,10 @@ export default definePlugin({
                         }
                     }
                 } else if (!codeMove && block.boxed && picked.length > 0) {
+                    // 先记下每段原来所属的代码框：下面摘出来之后就查不到父串的归属了。
+                    const before = picked
+                        .filter(b => !b.parentBlock_ || !picked.some(x => x.id === b.parentBlock_.id))
+                        .map(b => ({block: b, frame: b.getTopFrame?.() ?? null}));
                     /*
                      * 拖的是选中的那一批：把各段从串里摘出来，上下接上。
                      *
@@ -876,6 +881,7 @@ export default definePlugin({
                      * 头走，鼠标下面还是原来那块。
                      */
                     const lead = detachPicked(block);
+                    detachedSources = before;
                     if (lead !== block) {
                         this.targetBlock_ = lead;
                     }
@@ -894,10 +900,19 @@ export default definePlugin({
                      */
                     const inside = ctrlDragC === 'whole' ?
                         new Set<Any>(block.getDescendants(false)) : null;
+                    detachedSources = [{block, frame: block.getTopFrame?.() ?? null}];
                     cutSegment([block], inside ? b => inside.has(b) : b => b === block);
                 }
             }
-            return origStart.call(this, ...args);
+            if (!detachedSources) {
+                return origStart.call(this, ...args);
+            }
+            this.dragFrameSources_ = detachedSources;
+            try {
+                return origStart.call(this, ...args);
+            } finally {
+                this.dragFrameSources_ = null;
+            }
         };
 
         /* --- 猴补丁：点击积木 ---------------------------------------------- */

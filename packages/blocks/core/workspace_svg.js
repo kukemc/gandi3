@@ -861,12 +861,20 @@ Blockly.WorkspaceSvg.prototype.getFrameLayer = function() {
  * after the drop.
  *
  * @param {Blockly.BlockSvg} block The stack being dragged, or null to clear.
+ * @param {Blockly.BlockDragger=} opt_dragger The drag, which remembers where
+ *     the stack came from.  Moving a stack within its original frame does not
+ *     light that frame up.
  * @package
  */
-Blockly.WorkspaceSvg.prototype.highlightFrameForBlock = function(block) {
+Blockly.WorkspaceSvg.prototype.highlightFrameForBlock = function(block, opt_dragger) {
   // Exactly the frame the drop would file it in; see frameForDrop.
   var target = block ? this.frameForDrop(block) : null;
   if (target && (target.locked || target.isCollapsed)) {
+    target = null;
+  }
+  if (target && opt_dragger &&
+      opt_dragger.isSourceFrame_(target, opt_dragger.highlightSourceFrame_) &&
+      !opt_dragger.hasIncomingFollower_(this, target)) {
     target = null;
   }
   if (target === this.highlightedFrame_) {
