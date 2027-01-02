@@ -606,3 +606,52 @@ Blockly.Blocks['sensing_stageheight'] = {
     });
   }
 };
+
+/*
+ * 以下是 Gandi 补的侦测积木（原版增强，反馈 GANDI-936）。
+ */
+
+Blockly.Blocks['sensing_istopmost'] = {
+  /**
+   * Boolean: is this sprite on the top layer?
+   * @this Blockly.Block
+   */
+  init: function() {
+    this.jsonInit({
+      "message0": Blockly.Msg.SENSING_ISTOPMOST,
+      "category": Blockly.Categories.sensing,
+      "checkboxInFlyout": true,
+      "extensions": ["colours_sensing", "output_boolean"]
+    });
+  }
+};
+
+Blockly.Blocks['sensing_onstage'] = {
+  /**
+   * Boolean: is any part of this sprite inside the stage?
+   * @this Blockly.Block
+   */
+  init: function() {
+    this.jsonInit({
+      "message0": Blockly.Msg.SENSING_ONSTAGE,
+      "category": Blockly.Categories.sensing,
+      "checkboxInFlyout": true,
+      "extensions": ["colours_sensing", "output_boolean"]
+    });
+  }
+};
+
+Blockly.Blocks['sensing_mouseclickedme'] = {
+  /**
+   * Boolean: is the mouse pressed on this sprite?
+   * @this Blockly.Block
+   */
+  init: function() {
+    this.jsonInit({
+      "message0": Blockly.Msg.SENSING_MOUSECLICKEDME,
+      "category": Blockly.Categories.sensing,
+      "checkboxInFlyout": true,
+      "extensions": ["colours_sensing", "output_boolean"]
+    });
+  }
+};

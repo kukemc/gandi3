@@ -1450,3 +1450,51 @@ Blockly.Blocks['control_warp'] = {
     });
   }
 };
+
+/*
+ * 以下是 Gandi 补的控制积木（原版增强，反馈 GANDI-936）。
+ */
+
+Blockly.Blocks['control_waitframes'] = {
+  /**
+   * Wait a number of frames.
+   * @this Blockly.Block
+   */
+  init: function() {
+    this.jsonInit({
+      "message0": Blockly.Msg.CONTROL_WAITFRAMES,
+      "args0": [
+        {
+          "type": "input_value",
+          "name": "FRAMES"
+        }
+      ],
+      "category": Blockly.Categories.control,
+      "extensions": ["colours_control", "shape_statement"]
+    });
+  }
+};
+
+Blockly.Blocks['control_setclonelayer'] = {
+  /**
+   * Choose whether clones created from now on appear in front of or behind this sprite.
+   * @this Blockly.Block
+   */
+  init: function() {
+    this.jsonInit({
+      "message0": Blockly.Msg.CONTROL_SETCLONELAYER,
+      "args0": [
+        {
+          "type": "field_dropdown",
+          "name": "FRONT_BACK",
+          "options": [
+            [Blockly.Msg.CONTROL_SETCLONELAYER_FRONT, 'front'],
+            [Blockly.Msg.CONTROL_SETCLONELAYER_BEHIND, 'behind']
+          ]
+        }
+      ],
+      "category": Blockly.Categories.control,
+      "extensions": ["colours_control", "shape_statement"]
+    });
+  }
+};

@@ -303,6 +303,18 @@ const applyCoreBlockText = (msg: Record<string, string>): void => {
     msg.EVENT_BROADCAST_PARAM_NAME = t('参数%1', {_: '积木'});
     msg.EVENT_BROADCAST_ADD_PARAM = t('加一个参数', {_: '积木'});
     msg.EVENT_BROADCAST_REMOVE_PARAM = t('少一个参数', {_: '积木'});
+    // 原版增强新增积木（反馈 GANDI-936）
+    msg.MOTION_MOVEINDIRECTION = t('向 %1 方向移动 %2 步', {_: '积木'});
+    msg.MOTION_CHANGEXYBY = t('将 x 坐标增加 %1 y 坐标增加 %2', {_: '积木'});
+    msg.LOOKS_PREVIOUSCOSTUME = t('上一个造型', {_: '积木'});
+    msg.LOOKS_PREVIOUSBACKDROP_BLOCK = t('上一个背景', {_: '积木'});
+    msg.CONTROL_WAITFRAMES = t('等待 %1 帧', {_: '积木'});
+    msg.CONTROL_SETCLONELAYER = t('设置接下来克隆体克隆在我 %1', {_: '积木'});
+    msg.CONTROL_SETCLONELAYER_FRONT = t('前面', {_: '积木'});
+    msg.CONTROL_SETCLONELAYER_BEHIND = t('后面', {_: '积木'});
+    msg.SENSING_ISTOPMOST = t('我在最上层？', {_: '积木'});
+    msg.SENSING_ONSTAGE = t('我在舞台里？', {_: '积木'});
+    msg.SENSING_MOUSECLICKEDME = t('鼠标点击我？', {_: '积木'});
 };
 
 let pending: Promise<ScratchBlocks> | null = null;

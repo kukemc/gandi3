@@ -1,6 +1,7 @@
 const Cast = require('../util/cast');
 const Timer = require('../util/timer');
 const getMonitorIdForBlockWithArgs = require('../util/get-monitor-id');
+const StageLayering = require('../engine/stage-layering');
 
 /** 「按下鼠标 [ ]?」下拉的值 -> 浏览器的按键号；any 不在表里。 */
 const MOUSE_BUTTONS = {left: 0, middle: 1, right: 2};
@@ -73,6 +74,10 @@ class Scratch3SensingBlocks {
             sensing_mousey: this.getMouseY,
             sensing_setdragmode: this.setDragMode,
             sensing_mousedown: this.getMouseDown,
+            // 原版增强（反馈 GANDI-936）
+            sensing_istopmost: this.isTopmost,
+            sensing_onstage: this.isOnStage,
+            sensing_mouseclickedme: this.mouseClickedMe,
             sensing_mousebutton: this.getMouseButton,
             sensing_keypressed: this.getKeyPressed,
             sensing_current: this.current,
@@ -287,6 +292,60 @@ class Scratch3SensingBlocks {
      * @param {object} util 积木工具。
      * @returns {boolean} 按着没有。
      */
+    /**
+     * 我在最上层？（原版增强，反馈 GANDI-936）。「图层」积木里 1 是最底层，所以图层号等于
+     * 角色层里的角色个数就是最上层。舞台上执行时为假。
+     * @param {object} args 积木的输入。
+     * @param {object} util 积木工具。
+     * @returns {boolean} 在最上层。
+     */
+    isTopmost (args, util) {
+        const target = util.target;
+        if (target.isStage) return false;
+        const renderer = target.renderer;
+        if (renderer && typeof renderer.getLayerGroupSize === 'function' &&
+            typeof renderer.getDrawableOrderInGroup === 'function' && target.drawableID !== null) {
+            const size = renderer.getLayerGroupSize(StageLayering.SPRITE_LAYER);
+            if (size > 0) return target.getSpriteLayer() === size;
+        }
+        // 没有渲染器（后台场景）时按执行顺序，和「图层」积木一致
+        const list = this.runtime.executableTargets;
+        return list.length > 0 && list[list.length - 1] === target;
+    }
+
+    /**
+     * 我在舞台里？（原版增强，反馈 GANDI-936）。角色的外框和舞台有重叠就算在舞台里，
+     * 完全移出舞台才是假。没有渲染器时按角色坐标判断。
+     * @param {object} args 积木的输入。
+     * @param {object} util 积木工具。
+     * @returns {boolean} 在舞台里。
+     */
+    isOnStage (args, util) {
+        const target = util.target;
+        if (target.isStage) return true;
+        const halfWidth = this.runtime.stageWidth / 2;
+        const halfHeight = this.runtime.stageHeight / 2;
+        const bounds = typeof target.getBounds === 'function' ? target.getBounds() : null;
+        if (bounds) {
+            return bounds.right >= -halfWidth && bounds.left <= halfWidth &&
+                bounds.top >= -halfHeight && bounds.bottom <= halfHeight;
+        }
+        return target.x >= -halfWidth && target.x <= halfWidth && target.y >= -halfHeight && target.y <= halfHeight;
+    }
+
+    /**
+     * 鼠标点击我？（原版增强，反馈 GANDI-936）。鼠标按着，并且指针在这个角色上。
+     * @param {object} args 积木的输入。
+     * @param {object} util 积木工具。
+     * @returns {boolean} 鼠标正点击这个角色。
+     */
+    mouseClickedMe (args, util) {
+        const target = util.target;
+        if (target.isStage) return false;
+        const mouse = this.runtime.ioDevices.mouse;
+        return Boolean(mouse && mouse.getIsDown()) && target.isTouchingObject('_mouse_');
+    }
+
     getMouseButton (args, util) {
         const button = MOUSE_BUTTONS[args.BUTTON];
         if (typeof button === 'number') {

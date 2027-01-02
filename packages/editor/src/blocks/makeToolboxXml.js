@@ -87,6 +87,32 @@ const motion = function (isInitialSetup, isStage, targetId) {
                 </shadow>
             </value>
         </block>
+        ${enhanced() ? `
+        <block type="motion_moveindirection">
+            <value name="DIRECTION">
+                <shadow type="math_angle">
+                    <field name="NUM">90</field>
+                </shadow>
+            </value>
+            <value name="STEPS">
+                <shadow type="math_number">
+                    <field name="NUM">10</field>
+                </shadow>
+            </value>
+        </block>
+        <block type="motion_changexyby">
+            <value name="DX">
+                <shadow type="math_number">
+                    <field name="NUM">10</field>
+                </shadow>
+            </value>
+            <value name="DY">
+                <shadow type="math_number">
+                    <field name="NUM">10</field>
+                </shadow>
+            </value>
+        </block>
+        ` : ''}
         <block type="motion_turnright">
             <value name="DEGREES">
                 <shadow type="math_number">
@@ -377,6 +403,7 @@ const looks = function (isInitialSetup, isStage, targetId, costumeName, backdrop
                 </value>
             </block>
             <block type="looks_nextbackdrop"/>
+            ${enhanced() ? '<block type="looks_previousbackdrop"/>' : ''}
         ` : `
             <block id="${targetId}_switchcostumeto" type="looks_switchcostumeto">
                 <value name="COSTUME">
@@ -386,6 +413,7 @@ const looks = function (isInitialSetup, isStage, targetId, costumeName, backdrop
                 </value>
             </block>
             <block type="looks_nextcostume"/>
+            ${enhanced() ? '<block type="looks_previouscostume"/>' : ''}
             <block type="looks_switchbackdropto">
                 <value name="BACKDROP">
                     <shadow type="looks_backdrops">
@@ -394,6 +422,7 @@ const looks = function (isInitialSetup, isStage, targetId, costumeName, backdrop
                 </value>
             </block>
             <block type="looks_nextbackdrop"/>
+            ${enhanced() ? '<block type="looks_previousbackdrop"/>' : ''}
             ${blockSeparator}
             ${section('size', false)}
             <block type="looks_changesizeby">
@@ -761,6 +790,15 @@ const control = function (isInitialSetup, isStage, targetId) {
                 </shadow>
             </value>
         </block>
+        ${enhanced() ? `
+        <block type="control_waitframes">
+            <value name="FRAMES">
+                <shadow type="math_whole_number">
+                    <field name="NUM">30</field>
+                </shadow>
+            </value>
+        </block>
+        ` : ''}
         ${blockSeparator}
         <block type="control_repeat">
             <value name="TIMES">
@@ -823,6 +861,7 @@ const control = function (isInitialSetup, isStage, targetId) {
             </block>
             <block type="control_delete_this_clone"/>
             ${enhanced() ? `
+            <block type="control_setclonelayer"/>
             <block id="${targetId}_isclone" type="control_isclone"/>
             <block type="control_target_id"/>
             ` : ''}
@@ -885,6 +924,11 @@ const sensing = function (isInitialSetup, isStage) {
         </block>
         ${section('mouse', false)}
         <block id="mousedown" type="sensing_mousedown"/>
+        ${enhanced() && !isStage ? `
+        <block id="mouseclickedme" type="sensing_mouseclickedme"/>
+        <block id="istopmost" type="sensing_istopmost"/>
+        <block id="onstage" type="sensing_onstage"/>
+        ` : ''}
         ${enhanced() ? `
         <block id="mousebutton" type="sensing_mousebutton"/>
         ` : ''}

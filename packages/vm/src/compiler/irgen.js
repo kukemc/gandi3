@@ -1063,6 +1063,18 @@ class ScriptTreeGenerator {
             return {
                 kind: 'mouse.down'
             };
+        case 'sensing_istopmost':
+            return {
+                kind: 'sensing.isTopmost'
+            };
+        case 'sensing_onstage':
+            return {
+                kind: 'sensing.onStage'
+            };
+        case 'sensing_mouseclickedme':
+            return {
+                kind: 'sensing.mouseClickedMe'
+            };
         case 'sensing_mousex':
             return {
                 kind: 'mouse.x'
@@ -1323,6 +1335,17 @@ class ScriptTreeGenerator {
                 kind: 'noop'
             };
         }
+        case 'control_waitframes':
+            this.script.yields = true;
+            return {
+                kind: 'control.waitFrames',
+                frames: this.descendInputOfBlock(block, 'FRAMES')
+            };
+        case 'control_setclonelayer':
+            return {
+                kind: 'control.setCloneLayer',
+                side: block.fields.FRONT_BACK.value
+            };
         case 'control_wait':
             this.script.yields = true;
             return {
@@ -1489,6 +1512,14 @@ class ScriptTreeGenerator {
             return {
                 kind: 'looks.nextCostume'
             };
+        case 'looks_previouscostume':
+            return {
+                kind: 'looks.previousCostume'
+            };
+        case 'looks_previousbackdrop':
+            return {
+                kind: 'looks.previousBackdrop'
+            };
         case 'looks_seteffectto':
             return {
                 kind: 'looks.setEffect',
@@ -1519,6 +1550,18 @@ class ScriptTreeGenerator {
             return {
                 kind: 'motion.changeX',
                 dx: this.descendInputOfBlock(block, 'DX')
+            };
+        case 'motion_moveindirection':
+            return {
+                kind: 'motion.moveInDirection',
+                direction: this.descendInputOfBlock(block, 'DIRECTION'),
+                steps: this.descendInputOfBlock(block, 'STEPS')
+            };
+        case 'motion_changexyby':
+            return {
+                kind: 'motion.changeXY',
+                dx: this.descendInputOfBlock(block, 'DX'),
+                dy: this.descendInputOfBlock(block, 'DY')
             };
         case 'motion_setrotationcenteroffset':
             return {

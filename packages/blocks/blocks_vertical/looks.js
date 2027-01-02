@@ -410,6 +410,20 @@ Blockly.Blocks['looks_nextcostume'] = {
   }
 };
 
+Blockly.Blocks['looks_previouscostume'] = {
+  /**
+   * Block to switch the sprite's costume to the previous one.
+   * @this Blockly.Block
+   */
+  init: function() {
+    this.jsonInit({
+      "message0": Blockly.Msg.LOOKS_PREVIOUSCOSTUME,
+      "category": Blockly.Categories.looks,
+      "extensions": ["colours_looks", "shape_statement"]
+    });
+  }
+};
+
 Blockly.Blocks['looks_switchbackdropto'] = {
   /**
    * Block to switch the backdrop to the selected one.
@@ -586,6 +600,20 @@ Blockly.Blocks['looks_nextbackdrop'] = {
   init: function() {
     this.jsonInit({
       "message0": Blockly.Msg.LOOKS_NEXTBACKDROP_BLOCK,
+      "category": Blockly.Categories.looks,
+      "extensions": ["colours_looks", "shape_statement"]
+    });
+  }
+};
+
+Blockly.Blocks['looks_previousbackdrop'] = {
+  /**
+   * Block to switch the backdrop to the previous one.
+   * @this Blockly.Block
+   */
+  init: function() {
+    this.jsonInit({
+      "message0": Blockly.Msg.LOOKS_PREVIOUSBACKDROP_BLOCK,
       "category": Blockly.Categories.looks,
       "extensions": ["colours_looks", "shape_statement"]
     });
