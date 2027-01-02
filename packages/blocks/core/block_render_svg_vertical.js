@@ -1429,11 +1429,29 @@ Blockly.BlockSvg.prototype.layoutPaletteSummary_ = function(rows, iconWidth) {
     }
   }
   row.push({type: Blockly.DUMMY_INPUT, fieldRow: fields});
+  // 保留的输入会生成原来的行；积木栏只用下面这一行，避免重复显示。
+  rows.length = 0;
   rows.push(row);
   rows.gandiRows = true;
   rows.summary = this.gandiLayout_.summary;
   rows.summaryX = x;
   x += Blockly.Field.getTextWidth(rows.summary, 'blocklyText') + gap;
+  // 积木栏可保留一个原有的输入，例如新建画面的名称。仍使用原来的插槽和连接。
+  var summaryInputName = this.gandiLayout_.summaryInput;
+  var summaryInput = typeof summaryInputName == 'string' ? this.getInput(summaryInputName) : null;
+  if (summaryInput && summaryInput.type == Blockly.INPUT_VALUE && summaryInput.isVisible()) {
+    if (this.previousConnection) x = Math.max(x, B.INPUT_AND_FIELD_MIN_X);
+    for (var k = 0; k < summaryInput.fieldRow.length; k++) {
+      var label = summaryInput.fieldRow[k];
+      if (fields.indexOf(label) < 0 && label !== rows.paletteVariant) label.setVisible(false);
+    }
+    var view = Object.create(summaryInput);
+    view.fieldRow = [];
+    row.push(view);
+    row.slotX = [undefined, x];
+    row.height = Math.max(row.height, summaryInput.renderHeight);
+    x += summaryInput.renderWidth + gap;
+  }
   if (rows.paletteVariant) {
     rows.variantX = x;
     x += rows.paletteVariant.renderWidth + gap;
@@ -1454,11 +1472,13 @@ Blockly.BlockSvg.prototype.updateParameterVisibility_ = function() {
   if (!folded && !this.gandiFolded_) return;
   this.gandiFolded_ = !!folded;
   for (var i = 0, input; input = this.inputList[i]; i++) {
-    if (folded && input.isVisible()) {
+    var hide = folded && !(this.gandiPalette_ && input.type == Blockly.INPUT_VALUE &&
+        typeof layout.summaryInput == 'string' && input.name == layout.summaryInput);
+    if (hide && input.isVisible()) {
       input.gandiHidden_ = true;
       input.setVisible(false);
       if (input.outlinePath) input.outlinePath.style.visibility = 'hidden';
-    } else if (!folded && input.gandiHidden_) {
+    } else if (!hide && input.gandiHidden_) {
       input.gandiHidden_ = false;
       input.setVisible(true);
       var child = input.connection && input.connection.targetBlock();

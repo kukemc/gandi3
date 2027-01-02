@@ -135,7 +135,7 @@ const defineCategory = (blockly: Any, categoryInfo: Any, runtime?: Any, notify =
         if (!Array.isArray(layout.rows) || !layout.rows.length) {
             // 只提供短名称的长积木不改变工作区形状和序列化。
             if (typeof layout.summary === 'string' && layout.summary.trim()) {
-                blockly.Blocks[type] = {...def, gandiLayout_: {summary: layout.summary}};
+                blockly.Blocks[type] = {...def, gandiLayout_: {summary: layout.summary, ...(typeof layout.summaryInput === 'string' ? {summaryInput: layout.summaryInput} : {})}};
             }
             continue;
         }

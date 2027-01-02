@@ -153,7 +153,9 @@ class GandiCamera {
                     {KIND: menu('splits', 'left'), A: text(tr('玩家1', 'Player1')), B: text(tr('玩家2', 'Player2'))},
                     {expandable: {slot: [{name: 'C', ...text(tr('玩家3', 'Player3'))}], min: 0, start: 0, max: 2}}),
                 block('addView', '新建画面 [SCREEN] 显示相机 [CAMERA] 放在 x [X] y [Y] 宽 [W] 高 [H]', 'new view [SCREEN] showing camera [CAMERA] at x [X] y [Y] width [W] height [H]',
-                    {SCREEN, CAMERA, X: number(160), Y: number(110), W: number(120), H: number(120)}, {layout: {summary: tr('新建画面', 'New view'), rows: [{before: 'X'}]}}),
+                    {SCREEN, CAMERA, X: number(160), Y: number(110), W: number(120), H: number(120)}, {layout: {summary: tr('新建画面', 'New view'), summaryInput: 'SCREEN', rows: [{before: 'X'}]},
+                        tooltip: tr('填写画面名称，其他画面积木用这个名称引用它。同名时更新已有画面；留空时作用于主画面。',
+                            'Name the view to refer to it in other view blocks. An existing name updates that view; an empty name affects the main view.')}),
                 block('shape', '把画面 [SCREEN] 的形状设为 [SHAPE] [EXPAND]', 'set view [SCREEN] shape to [SHAPE] [EXPAND]', {SCREEN, SHAPE: menu('shapes', 'circle')}, {
                     expandable: {slot: [{name: 'ARG', ...text('6')}], min: 0, start: 0, max: 1},
                     tooltip: tr('加号里：正多边形和星形填边数，自定义多边形填一串 x,y（0 到 100，左上角起），造型填造型名。',
