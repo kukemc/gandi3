@@ -1638,6 +1638,19 @@ body.dock-dragging {
     opacity: 0;
 }
 
+/*
+ * 布局锁着、舞台那一组又只有一页时，标签条高度为 0（见上面的 is-bare），舞台工具栏
+ * 直接顶到格子最上沿。这时钉在 top: 3px 的「收起侧栏 / 收起舞台」正好压在工具栏右侧的
+ * 画中画、全屏按钮上，全屏只剩一条缝能按到（GANDI-954）。把它挪到工具栏（47px）下面，
+ * 落在画面右上角，和全屏按钮上下错开。
+ * 整列侧栏收起的按钮挂在外层格子上，看这一列最上面那格是不是这样的舞台。
+ * 标签条还在时（布局没锁，或这一组有好几页）按钮在标签条右端，本来就不重叠，不动。
+ */
+.dock-root.is-locked .dock-cell:not(.is-stage-parked):has(> .dock-group.is-bare .stage-toolbar) > .dock-stage-restore,
+.dock-root.is-locked .dock-cell:has(> .dock-split > .dock-cell:first-child > .dock-group.is-bare .stage-toolbar) > .dock-stage-restore {
+    top: 51px;
+}
+
 .dock-cell.is-stage-mini:hover .dock-stage-restore,
 .dock-stage-restore:focus-visible {
     opacity: 1;
