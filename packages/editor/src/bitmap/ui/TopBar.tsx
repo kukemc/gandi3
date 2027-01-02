@@ -22,6 +22,7 @@ import {RESOLUTION} from '../io/costume';
 import {BrushArt, Btn, Pop, imagePiece, pickFile, usePrefs, useSession} from './use';
 import {PinnedParams} from './BrushPanels';
 import {DeskApi, DeskIcons, DeskLayout} from './Desk';
+import CentreOptions from './CentreOptions';
 import {t} from '@/i18n';
 import {NumberField, Segmented, Select, SliderField} from '@/paint2/ui/bits';
 import {Switch} from '@/paint2/ui/kit';
@@ -408,8 +409,7 @@ const Options: React.FC<{session: BitmapSession; panel: string | null; setPanel:
         return <Segmented value={state.pickAll ? 'all' : 'one'} onChange={v => session.set({pickAll: v === 'all'})}
             options={[{value: 'all', label: t('所有图层')}, {value: 'one', label: t('当前图层')}]} />;
     case 'centre':
-        return <><span className="be-hint">{t('点或拖动画布，放旋转中心')}</span>
-            <button type="button" className="be-text" onClick={() => session.centreOnArt()}>{t('放到画面正中')}</button></>;
+        return <CentreOptions session={session} />;
     case 'text':
         return <span className="be-hint">{t('点一下画布开始输入')}</span>;
     default:

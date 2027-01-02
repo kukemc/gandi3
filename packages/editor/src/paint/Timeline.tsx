@@ -56,6 +56,7 @@ import {BatchEdit, coloursOf, editCostumes} from './batchCostumes';
 import {costumeChange} from './costumeHistory';
 import {canSplitCostume, splitGifCostume} from './splitGif';
 import BatchNumbers from './BatchNumbers';
+import RotationCenterDialog, {type RotationCenterRequest} from './RotationCenterDialog';
 import ReplaceColour from '@/paint2/ui/ReplaceColour';
 import {copiedShapes, flushEditors, onCopiedShapes} from '@/paint2/ui/editorSync';
 import {writeSVG} from '@/paint2/io/svgOut';
@@ -312,6 +313,7 @@ const Timeline: React.FC<Props> = ({
     const [numbers, setNumbers] = useState<{
         kind: 'scale' | 'move'; at: {x: number; y: number}; ids: string[];
     } | null>(null);
+    const [centerRequest, setCenterRequest] = useState<RotationCenterRequest | null>(null);
     /** 画布上最近复制的图形，「粘贴到每一张」用。 */
     const copied = useSyncExternalStore(onCopiedShapes, copiedShapes);
     const file = useRef<HTMLInputElement>(null);
@@ -1175,6 +1177,17 @@ const Timeline: React.FC<Props> = ({
             .catch(() => setRecolour(now => (now && now.ids === ids ? {...now, colours: []} : now)));
     };
 
+    const openCenter = (ids: string[]): void => {
+        if (!ids.length) return;
+        const referenceId = currentId && ids.includes(currentId) ? currentId : ids[0];
+        setCenterRequest({
+            targetId,
+            referenceId,
+            selectedIds: ids,
+            scope: ids.length > 1 ? 'selected' : 'current'
+        });
+    };
+
     /** 二级菜单：翻转、缩放、平移、旋转中心。一张和一批用的是同一份。 */
     const transformItems = (ids: string[]): ContextMenuItem[] => [
         {
@@ -1196,6 +1209,13 @@ const Timeline: React.FC<Props> = ({
             label: t('平移…'),
             icon: <LuMove size={14} />,
             onClick: () => askNumbers('move', ids)
+        },
+        {
+            label: t('设置旋转中心…'),
+            icon: <LuCrosshair size={14} />,
+            border: true,
+            disabled: !canEdit('edit.costumes'),
+            onClick: () => openCenter(ids)
         },
         {
             label: t('旋转中心居中'),
@@ -2339,6 +2359,21 @@ const Timeline: React.FC<Props> = ({
                         <button
                             type="button"
                             className="p2-tl-nav-btn"
+                            title={t('用数值或预设位置设置当前造型、所选造型或全部造型的旋转中心')}
+                            disabled={!currentId || !canEdit('edit.costumes')}
+                            onClick={() => {
+                                if (!currentId) return;
+                                const ids = pickedItems.map(c => c.id).filter((id): id is string => id !== null);
+                                if (ids.length > 1) {
+                                    setCenterRequest({targetId, referenceId: currentId, selectedIds: ids, scope: 'selected'});
+                                } else {
+                                    setCenterRequest({targetId, referenceId: currentId});
+                                }
+                            }}
+                        ><LuCrosshair size={13} />{t('旋转中心')}</button>
+                        <button
+                            type="button"
+                            className="p2-tl-nav-btn"
                             onClick={() => newFolder(path)}
                         ><LuFolderPlus size={13} />{t('新建文件夹')}</button>
                         <button
@@ -2684,6 +2719,10 @@ const Timeline: React.FC<Props> = ({
             {skinning ? <OnionSettings at={skinning} onClose={() => setSkinning(null)} /> : null}
 
             {menu ? <ContextMenu menu={menu} onClose={() => setMenu(null)} /> : null}
+
+            {centerRequest && centerRequest.targetId === targetId ? (
+                <RotationCenterDialog request={centerRequest} onClose={() => setCenterRequest(null)} />
+            ) : null}
 
             {numbers ? (
                 <BatchNumbers
