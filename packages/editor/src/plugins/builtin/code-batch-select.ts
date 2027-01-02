@@ -80,6 +80,11 @@ export default definePlugin({
         /** 按下那一刻的修饰键，拖动开始时要用。 */
         let altDown = false;
         let ctrlDown = false;
+        /**
+         * 按下那一刻 Ctrl 是否真的按着（不像 ctrlDown，按在已选中的块上时也照记）。
+         * Ctrl+Alt 一起按着拖：只复制当前这一块（GANDI-911）。
+         */
+        let ctrlHeld = false;
 
         /* --- 选中的样子 ---------------------------------------------------- */
 
@@ -461,6 +466,7 @@ export default definePlugin({
             // 上一次拉框的松手事件丢了（松在窗口外之类）的话，先把残影收掉。
             abortBox();
             altDown = e.altKey;
+            ctrlHeld = ctrlOf(e);
             ctrlClick = null;
             prune();
             /*
@@ -718,40 +724,168 @@ export default definePlugin({
             }
         };
 
+        const disconnectPrev = (block: Any): void => {
+            if (block.previousConnection?.isConnected()) {
+                block.previousConnection.disconnect();
+            }
+        };
+        const disconnectNext = (block: Any): void => {
+            if (block.nextConnection?.isConnected()) {
+                block.nextConnection.disconnect();
+            }
+        };
+
+        /**
+         * 把选中的积木从工作区的连接里摘出来（移动整批选择时用），没选中的留在原处并接好。
+         *
+         * 一条链（顶层的一串，或 C 形积木某个语句口里的一串）逐块看：
+         * - 没选中的留下；它语句口里的串照样处理，留下的部分仍在口里。
+         * - 选中的拿走；它语句口里留下的部分从口里拿出来，顶替它在这条链里的位置。
+         *   于是「选中外层 C 形积木和它里面深处的一块、中间夹着的没选」时，夹着的那些
+         *   不会跟着外壳走，而是留在原处、和上下接起来（GANDI-911 第 4 条）。
+         * 相邻且都选中的块之间、选中的 C 形积木和它语句口里第一块（也选中）之间不断开，
+         * 它们作为一整段一起走。
+         * 选中的圆形积木：外面那块没选中就单独摘出来（原来的输入口会补回影子）。
+         *
+         * 返回留下的那一串（按先后），以及拿走的那些块。
+         */
+        const extractChain = (
+            first: Any, inSet: (b: Any) => boolean, taken: Any[]
+        ): Any[] => {
+            const nodes: Any[] = [];
+            for (let cur = first; cur; cur = cur.getNextBlock?.()) {
+                nodes.push(cur);
+            }
+            const kept: Any[] = [];
+            for (const node of nodes) {
+                const sel = !node.isShadow_ && inSet(node);
+                const lifted: Any[] = [];
+                for (const input of node.inputList ?? []) {
+                    const conn = input.connection;
+                    const kid = conn?.targetBlock?.();
+                    if (!kid) {
+                        continue;
+                    }
+                    if (input.type === blockly.NEXT_STATEMENT) {
+                        if (kid.isShadow_) {
+                            continue;
+                        }
+                        const sub = extractChain(kid, inSet, taken);
+                        if (sel && sub.length) {
+                            // 留下的那串从壳里拿出来
+                            if (sub[0].previousConnection?.isConnected()) {
+                                sub[0].previousConnection.disconnect();
+                            }
+                            lifted.push(...sub);
+                        } else if (!sel && sub.length && sub[0] !== kid) {
+                            // 原来口里的第一块被拿走了，留下的第一块接回口里
+                            if (conn.isConnected()) {
+                                conn.disconnect();
+                            }
+                            conn.connect(sub[0].previousConnection);
+                        } else if (!sel && sub.length === 0 && conn.isConnected()) {
+                            conn.disconnect();
+                        }
+                    } else if (input.type === blockly.INPUT_VALUE && !sel &&
+                        !kid.isShadow_ && inSet(kid)) {
+                        kid.outputConnection.disconnect();
+                        taken.push(kid);
+                        // 里面还套着的选中圆形积木
+                        extractReporters(kid, inSet, taken);
+                    } else if (!kid.isShadow_) {
+                        extractReporters(kid, inSet, taken);
+                    }
+                }
+                if (sel) {
+                    taken.push(node);
+                    kept.push(...lifted);
+                } else {
+                    kept.push(node);
+                }
+            }
+            // 拿走的块：和前后没选中的断开；语句口里第一块若选中则留在壳里。
+            for (const node of nodes) {
+                if (node.isShadow_ || !inSet(node)) {
+                    continue;
+                }
+                const next = node.getNextBlock?.();
+                if (next && !inSet(next)) {
+                    disconnectNext(node);
+                }
+                const parent = node.getParent?.();
+                if (parent && node.previousConnection?.isConnected() && !inSet(parent)) {
+                    disconnectPrev(node);
+                }
+            }
+            // 留下的按先后接起来
+            for (let i = 0; i + 1 < kept.length; i++) {
+                const a = kept[i];
+                const b = kept[i + 1];
+                if (a.getNextBlock?.() === b) {
+                    continue;
+                }
+                disconnectNext(a);
+                disconnectPrev(b);
+                if (a.nextConnection && b.previousConnection &&
+                    a.nextConnection.checkType_(b.previousConnection)) {
+                    a.nextConnection.connect(b.previousConnection);
+                }
+            }
+            return kept;
+        };
+
+        /** 圆形积木内部输入口里选中的圆形积木，单独摘出来。 */
+        const extractReporters = (block: Any, inSet: (b: Any) => boolean, taken: Any[]): void => {
+            for (const input of block.inputList ?? []) {
+                const kid = input.connection?.targetBlock?.();
+                if (!kid || kid.isShadow_ || input.type !== blockly.INPUT_VALUE) {
+                    continue;
+                }
+                if (inSet(kid)) {
+                    kid.outputConnection.disconnect();
+                    taken.push(kid);
+                }
+                extractReporters(kid, inSet, taken);
+            }
+        };
+
+        /**
+         * 选中集合里的「段头」：自己选中，且不是接着另一块选中的积木
+         * （串里上一块、或语句口所属的 C 形积木、或输入口所属的积木）。
+         */
+        const pieceRoots = (blocks: Any[], inSet: (b: Any) => boolean): Any[] =>
+            blocks.filter(b => {
+                const parent = b.getParent?.();
+                if (!parent || !inSet(parent)) {
+                    return true;
+                }
+                return false;
+            });
+
         /**
          * 把选中的那几段从各自的串里摘出来，并把上下接上；返回 target 所在那一段的头。
          *
-         * 照 2.0 的 draggingBatchedElements：先找出选中集合里每一段的头和尾，单块
-         * 直接 unplug，成段的则把「头的上家」接到「尾的下家」——这就是「拖走 B、C
-         * 之后 A 自动连上 D」。
+         * 照 2.0 的 draggingBatchedElements：拖走 B、C 之后 A 自动连上 D。选中的 C 形
+         * 积木里没选中的部分留在原处顶替它（见 extractChain）。
          */
         const detachPicked = (target: Any): Any => {
-            // 只留每一段的头：父块也在选中集合里的，不是头。
-            const heads = picked.filter(b =>
-                !b.parentBlock_ || !picked.some(x => x.id === b.parentBlock_.id));
+            const ws = target.workspace;
             const inSet = (b: Any): boolean => picked.some(x => x.id === b.id);
-            for (const head of heads) {
-                const segment = [head];
-                for (;;) {
-                    const next = segment[segment.length - 1].nextConnection?.targetConnection
-                        ?.sourceBlock_;
-                    if (!next || !inSet(next)) {
-                        break;
-                    }
-                    segment.push(next);
+            const tops = ws.getTopBlocks(false).filter((b: Any) => !b.isShadow_);
+            for (const top of tops) {
+                // 顶层的圆形积木本身
+                const kept = extractChain(top, inSet, []);
+                if (kept.length && kept[0] !== top && !kept[0].getParent?.()) {
+                    const at = top.getRelativeToSurfaceXY();
+                    const now = kept[0].getRelativeToSurfaceXY();
+                    kept[0].moveBy(at.x - now.x, at.y - now.y);
                 }
-                cutSegment(segment, inSet);
             }
-            /*
-             * 除了正在拖的那一段，其余各段跟着走。
-             *
-             * Blockly 只认 gesture 手里那一个块；别的段得自己挪。位置在
-             * startDraggingBlock_ 之后由 Blockly 逐帧更新，这里只把它们记下来，
-             * 由下面的 moveOthers 跟随。
-             */
+            // 顶层就是一块被选中的圆形积木：它本来就没有上家，不用动。
+            const roots = pieceRoots(picked.filter(alive), inSet);
             const lead = headOf(target);
             const at = lead.getRelativeToSurfaceXY();
-            following = heads.filter(h => h.id !== lead.id).map(h => ({
+            following = roots.filter(h => h.id !== lead.id).map(h => ({
                 block: h,
                 dx: h.getRelativeToSurfaceXY().x - at.x,
                 dy: h.getRelativeToSurfaceXY().y - at.y
@@ -773,6 +907,26 @@ export default definePlugin({
             }
             const at = leader.getRelativeToSurfaceXY();
             for (const row of following) {
+                /*
+                 * 跟着走的那一段要是被吸到了正在拖的这一段（或另一段跟着走的）上 ——
+                 * 比如复制出来的空 C 形外壳比原来矮，底下的接口正好凑到原来在肚子里的
+                 * 那块副本旁边 —— 就拆开：这一批各段之间原来没有的连接不该凭空出现，
+                 * 而且接着的块 moveBy 会挪不动甚至挪错。吸到工作区里别的积木上则不动它，
+                 * 那是用户放下时的连接。
+                 */
+                const parent = row.block.getParent?.();
+                if (parent) {
+                    const root = row.block.getRootBlock?.();
+                    const ours = root === leader || following.some(o => o.block === root);
+                    if (!ours) {
+                        continue;
+                    }
+                    if (row.block.outputConnection?.isConnected()) {
+                        row.block.outputConnection.disconnect();
+                    } else {
+                        disconnectPrev(row.block);
+                    }
+                }
                 const now = row.block.getRelativeToSurfaceXY();
                 row.block.moveBy(
                     at.x + row.dx - now.x,
@@ -806,8 +960,141 @@ export default definePlugin({
             if (following.length && ws?.updateFrameMembership) {
                 ws.updateFrameMembership(following.map(row => row.block));
             }
+            if (following.length && leader && !leaderWasDeleted) {
+                const lead = leader;
+                const rows = following;
+                const group = blockly.Events.getGroup();
+                setTimeout(() => unsnapFollowers(lead, rows, group), (blockly.BUMP_DELAY ?? 0) + 10);
+            }
             following = [];
             leader = null;
+        };
+
+        /**
+         * 放下之后 Blockly 才给手里那一段找连接：空壳 C 形积木比原来矮，原来在它肚子里、
+         * 跟着走的那一段副本可能正好被吸进壳里或接在它下面。跟着走的各段一开始彼此
+         * 就是分开的段，放下时也不该互相接上；接上了就拆开，放回原来的相对位置。
+         * 接到工作区里别的积木上则保留。
+         */
+        const unsnapFollowers = (
+            lead: Any, rows: Array<{block: Any; dx: number; dy: number}>, group: Any
+        ): void => {
+            if (!lead?.workspace) {
+                return;
+            }
+            const roots = new Set<Any>([lead, ...rows.map(r => r.block)]);
+            const at = lead.getRelativeToSurfaceXY();
+            let changed = false;
+            for (const row of rows) {
+                const b = row.block;
+                if (!b.workspace || !b.getParent?.()) {
+                    continue;
+                }
+                const root = b.getRootBlock?.();
+                if (!roots.has(root) || root === b) {
+                    continue;
+                }
+                if (!changed && group && !blockly.Events.getGroup()) {
+                    blockly.Events.setGroup(group);
+                }
+                changed = true;
+                if (b.outputConnection?.isConnected()) {
+                    b.outputConnection.disconnect();
+                } else {
+                    disconnectPrev(b);
+                }
+                const now = b.getRelativeToSurfaceXY();
+                b.moveBy(at.x + row.dx - now.x, at.y + row.dy - now.y);
+            }
+            if (changed && group && blockly.Events.getGroup() === group) {
+                blockly.Events.setGroup(false);
+            }
+        };
+
+        /**
+         * 只复制这一块本身：不带下面接着的，也不带 C 形积木语句口里的串；输入槽里的
+         * 圆形积木和影子照旧带上。
+         */
+        const copyShell = (src: Any, ws: Any): Any => {
+            const next = src.getNextBlock?.();
+            const xml = blockly.Xml.blockToDom(src, true, next ? next.id : '__gandi_none__', true);
+            for (const child of Array.from(xml.children ?? []) as Element[]) {
+                const tag = child.tagName.toLowerCase();
+                if (tag === 'statement' || tag === 'next') {
+                    xml.removeChild(child);
+                }
+            }
+            const fresh = blockly.Xml.domToBlock(xml, ws);
+            blockly.scratchBlocksUtils?.changeObscuredShadowIds?.(fresh);
+            const xy = src.getRelativeToSurfaceXY();
+            const at = fresh.getRelativeToSurfaceXY();
+            fresh.moveBy(xy.x - at.x, xy.y - at.y);
+            return fresh;
+        };
+
+        /**
+         * 复制整批选中的积木，只复制选中的那些：
+         * - 下一块也选中才接着复制；
+         * - C 形积木语句口里的串只复制其中选中的部分，中间没选中的夹层不复制，
+         *   夹层后面选中的积木单独作为一份副本，停在它原来相对的位置；
+         * - 输入槽里的圆形积木跟着所属积木一起复制。
+         * 返回各份副本的段头，以及原积木 -> 副本 的对照。
+         */
+        const copySelection = (ws: Any): {roots: Any[]; map: Map<Any, Any>} => {
+            const live = picked.filter(alive);
+            const inSet = (b: Any): boolean => live.some(x => x.id === b.id);
+            const map = new Map<Any, Any>();
+            blockly.Events.disable();
+            try {
+                for (const src of live) {
+                    map.set(src, copyShell(src, ws));
+                }
+            } finally {
+                blockly.Events.enable();
+            }
+            const roots: Any[] = [];
+            for (const src of live) {
+                const copy = map.get(src);
+                const next = src.getNextBlock?.();
+                if (next && inSet(next) && map.has(next) && copy.nextConnection) {
+                    copy.nextConnection.connect(map.get(next).previousConnection);
+                }
+                let attached = false;
+                const parent = src.getParent?.();
+                if (parent && inSet(parent)) {
+                    if (src.outputConnection) {
+                        // 输入槽里的圆形积木已经随所属积木复制了一份，这一份多余
+                        copy.dispose?.(false);
+                        map.delete(src);
+                        continue;
+                    }
+                    const prevConn = src.previousConnection?.targetConnection;
+                    const parentCopy = map.get(parent);
+                    if (prevConn && parentCopy) {
+                        if (prevConn === parent.nextConnection) {
+                            attached = true;
+                        } else {
+                            const input = (parent.inputList ?? []).find((i: Any) => i.connection === prevConn);
+                            if (input && input.type === blockly.NEXT_STATEMENT) {
+                                const target = parentCopy.getInput?.(input.name)?.connection;
+                                if (target && !target.isConnected()) {
+                                    target.connect(copy.previousConnection);
+                                }
+                                attached = true;
+                            }
+                        }
+                    }
+                }
+                if (!attached) {
+                    roots.push(copy);
+                }
+            }
+            for (const copy of map.values()) {
+                if (blockly.Events.isEnabled()) {
+                    blockly.Events.fire(new blockly.Events.BlockCreate(copy));
+                }
+            }
+            return {roots, map};
         };
 
         /* --- 猴补丁：拖动开始的那一刻 -------------------------------------- */
@@ -833,38 +1120,76 @@ export default definePlugin({
                 // 再按 Alt 复制，会先在原处多出一块孤零零的影子参数、积木库再复制它，定义里的
                 // 那颗参数从此失效（#780）。这类积木 Alt 拖动就是普通拖动。
                 const dupOnDrag = Boolean(this.shouldDuplicateOnDrag_ || block.isShadow?.());
-                if (altDown && useAltCopy && !codeMove && !dupOnDrag &&
+                if (altDown && ctrlHeld && useAltCopy && useCtrlBox && !codeMove && !dupOnDrag &&
                     block.type !== 'procedures_definition') {
                     /*
-                     * Alt：复制一份，拖走副本。
-                     *
-                     * 复制范围：这块选中了就连同选中的那一段，否则是它下面的一整串
-                     * （blockToDom 默认就会带上 next）。
+                     * Ctrl+Alt：只复制当前这一块本身，不带下面的，也不带 C 形积木里面的
+                     * （GANDI-911）。原来的积木不动。
                      */
                     this.startWorkspace_?.setResizesEnabled?.(false);
-                    blockly.Events.disable();
                     let fresh = null;
                     try {
-                        // 选中的一段从头复制，抓的是段中间哪一块都一样。
-                        const src = block.boxed && picked.length ? headOf(block) : block;
-                        const stop = block.boxed
-                            ? endNextOf(src, picked)
-                            : null;
-                        const xml = blockly.Xml.blockToDom(src, false, stop?.id, true);
-                        fresh = blockly.Xml.domToBlock(xml, this.startWorkspace_);
-                        // 影子块的 id 会跟原来的撞，换一批。
-                        blockly.scratchBlocksUtils?.changeObscuredShadowIds?.(fresh);
-                        const xy = src.getRelativeToSurfaceXY();
-                        fresh.moveBy(xy.x, xy.y);
+                        fresh = copyShell(block, this.startWorkspace_);
                     } catch (err) {
                         console.error('[code-batch-select] 复制失败', err);
                     }
-                    blockly.Events.enable();
                     if (fresh) {
                         block = fresh;
                         this.targetBlock_ = fresh;
                         if (blockly.Events.isEnabled()) {
                             blockly.Events.fire(new blockly.Events.BlockCreate(fresh));
+                        }
+                    }
+                } else if (altDown && useAltCopy && !codeMove && !dupOnDrag &&
+                    block.type !== 'procedures_definition') {
+                    /*
+                     * Alt：复制一份，拖走副本。
+                     *
+                     * 复制范围：这块选中了就复制整批选中的积木（只含选中的那些，
+                     * 见 copySelection），否则是它下面的一整串（blockToDom 默认就会带上 next）。
+                     */
+                    this.startWorkspace_?.setResizesEnabled?.(false);
+                    let fresh = null;
+                    if (block.boxed && picked.length) {
+                        try {
+                            const src = headOf(block);
+                            const {roots, map} = copySelection(this.startWorkspace_);
+                            fresh = map.get(src) ?? null;
+                            if (fresh) {
+                                const leadCopy = fresh;
+                                const at = leadCopy.getRelativeToSurfaceXY();
+                                following = roots.filter(h => h !== leadCopy).map(h => ({
+                                    block: h,
+                                    dx: h.getRelativeToSurfaceXY().x - at.x,
+                                    dy: h.getRelativeToSurfaceXY().y - at.y
+                                }));
+                                leader = leadCopy;
+                            }
+                        } catch (err) {
+                            console.error('[code-batch-select] 复制失败', err);
+                        }
+                    } else {
+                        blockly.Events.disable();
+                        try {
+                            const xml = blockly.Xml.blockToDom(block, false, undefined, true);
+                            fresh = blockly.Xml.domToBlock(xml, this.startWorkspace_);
+                            // 影子块的 id 会跟原来的撞，换一批。
+                            blockly.scratchBlocksUtils?.changeObscuredShadowIds?.(fresh);
+                            const xy = block.getRelativeToSurfaceXY();
+                            fresh.moveBy(xy.x, xy.y);
+                        } catch (err) {
+                            console.error('[code-batch-select] 复制失败', err);
+                        }
+                        blockly.Events.enable();
+                        if (fresh && blockly.Events.isEnabled()) {
+                            blockly.Events.fire(new blockly.Events.BlockCreate(fresh));
+                        }
+                    }
+                    if (fresh) {
+                        block = fresh;
+                        this.targetBlock_ = fresh;
+                        if (following.length && !followTimer) {
+                            followTimer = requestAnimationFrame(moveOthers);
                         }
                     }
                 } else if (!codeMove && block.boxed && picked.length > 0) {
