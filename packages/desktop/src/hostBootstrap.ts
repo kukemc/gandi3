@@ -28,6 +28,7 @@ import type {
 } from '@/client/mode';
 import {askChoice} from '@/ui/askChoice';
 import {installWindowChrome, isWindowMaximized, onWindowMaximizedChanged, setWindowChromeLabels} from './windowChrome';
+import {installBrowserMenuSuppression} from './contextMenu';
 import {onLocaleChanged, t} from '@/i18n';
 import {adoptSession, collabBase, currentProfile, signOut as collabSignOut} from '@/collab/client/api';
 import {abortPendingInstall, createDesktopUpdate} from './updateBridge';
@@ -522,6 +523,7 @@ export const installHost = async (): Promise<void> => {
     // 按钮和拖动区本来已由 index.html 里的独立脚本先挂上（见 windowChrome.ts）；这里兜底，
     // 再把提示文字换成当前语言。
     installWindowChrome();
+    installBrowserMenuSuppression();
     const syncChromeLabels = (): void => setWindowChromeLabels({
         group: t('窗口控制'),
         minimize: t('最小化'),
