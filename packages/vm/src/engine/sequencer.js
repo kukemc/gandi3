@@ -180,7 +180,8 @@ class Sequencer {
         // 顺手收这一帧可能要发光的线程，见 Runtime._glowCandidates。只在第一遍收（后几遍是同一批线程）。
         // 编辑目标和工作区开着的角色先换成对象放进一个小数组，逐条线程只比指针，不碰角色对象本身。
         const glow = runtime._glowCandidates;
-        const glowTargets = glow !== undefined ? runtime._glowTargetsNow() : null;
+        const glowTargets = glow !== undefined && runtime.executionGlowEnabled !== false ?
+            runtime._glowTargetsNow() : null;
         const collectGlow = glowTargets !== null && glowTargets.length > 0;
         if (glow !== undefined) {
             glow.valid = false;

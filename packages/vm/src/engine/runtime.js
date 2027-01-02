@@ -612,6 +612,13 @@ class Runtime extends EventEmitter {
         this._scriptGlowsPreviousFrame = [];
 
         /**
+         * Whether to track and announce script and block execution glows.
+         * The editor can turn this off; other runtimes keep the default.
+         * @type {boolean}
+         */
+        this.executionGlowEnabled = true;
+
+        /**
          * Number of non-monitor threads running during the previous frame.
          * @type {number}
          */
@@ -5436,7 +5443,34 @@ class Runtime extends EventEmitter {
         return out;
     }
 
+    /**
+     * Enable or disable execution glow tracking and events immediately.
+     * @param {boolean} enabled True to track and announce glows.
+     */
+    setExecutionGlowEnabled (enabled) {
+        const next = enabled !== false;
+        if ((this.executionGlowEnabled !== false) === next) {
+            return;
+        }
+        this.executionGlowEnabled = next;
+        this._scriptGlowsPreviousFrame = [];
+        if (this._glowCandidates) {
+            this._glowCandidates.valid = false;
+            if (!next) {
+                this._glowCandidates.threads.length = 0;
+                this._glowCandidates.targets = null;
+            }
+        }
+        if (next) {
+            // Restore immediately, even if the project is paused.
+            this._updateGlows();
+        }
+    }
+
     _updateGlows (optExtraThreads) {
+        if (this.executionGlowEnabled === false) {
+            return;
+        }
         // Set of scripts that request a glow this frame.
         const requestedGlowsThisFrame = [];
         // Final set of scripts glowing during this frame.
@@ -5454,10 +5488,21 @@ class Runtime extends EventEmitter {
                 this._collectGlows(optExtraThreads, requestedGlowsThisFrame);
             }
         }
+        const previous = this._scriptGlowsPreviousFrame;
+        // Nothing was glowing and nothing glows now.
+        if (previous.length === 0 && requestedGlowsThisFrame.length === 0) {
+            return;
+        }
+        // With many scripts, sets avoid comparing every pair.
+        const useSets = previous.length + requestedGlowsThisFrame.length > 8;
+        const requestedSet = useSets ? new Set(requestedGlowsThisFrame) : null;
+        const known = useSets ? new Set(previous) : null;
         // Compare to previous frame.
-        for (let j = 0; j < this._scriptGlowsPreviousFrame.length; j++) {
-            const previousFrameGlow = this._scriptGlowsPreviousFrame[j];
-            if (requestedGlowsThisFrame.indexOf(previousFrameGlow) < 0) {
+        for (let j = 0; j < previous.length; j++) {
+            const previousFrameGlow = previous[j];
+            const stillOn = requestedSet ? requestedSet.has(previousFrameGlow) :
+                requestedGlowsThisFrame.indexOf(previousFrameGlow) >= 0;
+            if (!stillOn) {
                 // Glow turned off.
                 this.glowScript(previousFrameGlow, false);
             } else {
@@ -5465,10 +5510,14 @@ class Runtime extends EventEmitter {
                 finalScriptGlows.push(previousFrameGlow);
             }
         }
+        // Clones and other threads can run the same script: announce each one only once.
         for (let k = 0; k < requestedGlowsThisFrame.length; k++) {
             const currentFrameGlow = requestedGlowsThisFrame[k];
-            if (this._scriptGlowsPreviousFrame.indexOf(currentFrameGlow) < 0) {
+            const seen = known ? known.has(currentFrameGlow) :
+                previous.indexOf(currentFrameGlow) >= 0 || finalScriptGlows.indexOf(currentFrameGlow) >= 0;
+            if (!seen) {
                 // Glow turned on.
+                if (known) known.add(currentFrameGlow);
                 this.glowScript(currentFrameGlow, true);
                 finalScriptGlows.push(currentFrameGlow);
             }
@@ -5589,6 +5638,9 @@ class Runtime extends EventEmitter {
      * @param {boolean} isGlowing True to turn on glow; false to turn off.
      */
     glowBlock (blockId, isGlowing) {
+        if (this.executionGlowEnabled === false) {
+            return;
+        }
         if (isGlowing) {
             this.emit(Runtime.BLOCK_GLOW_ON, {id: blockId});
         } else {
@@ -5602,6 +5654,9 @@ class Runtime extends EventEmitter {
      * @param {boolean} isGlowing True to turn on glow; false to turn off.
      */
     glowScript (topBlockId, isGlowing) {
+        if (this.executionGlowEnabled === false) {
+            return;
+        }
         if (isGlowing) {
             this.emit(Runtime.SCRIPT_GLOW_ON, {id: topBlockId});
         } else {
