@@ -36,8 +36,12 @@ const optionJson = (value: Any): string => {
         .map(([key, v]) => `${JSON.stringify(key)}:${optionJson(v)}`).join(',')}}`;
     return JSON.stringify(value);
 };
-const settingsOf = (vm: Any): Any => ({options: vm.runtime.generateDifferingProjectOptions(),
-    framerate: vm.runtime.frameLoop.framerate, width: vm.runtime.stageWidth, height: vm.runtime.stageHeight});
+const settingsOf = (vm: Any): Any => ({
+    options: typeof vm.runtime.generateProjectOptions === 'function'
+        ? vm.runtime.generateProjectOptions()
+        : vm.runtime.generateDifferingProjectOptions(),
+    framerate: vm.runtime.frameLoop.framerate, width: vm.runtime.stageWidth, height: vm.runtime.stageHeight
+});
 const withSettings = (json: string, settings: Any): string => {
     const project = JSON.parse(json);
     // Offline builds run at a synthetic origin. Keep only the bundled path in both SB3 registries.

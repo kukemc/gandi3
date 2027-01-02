@@ -1,5 +1,6 @@
 const tap = require('tap');
 const path = require('path');
+const ExtendedJSON = require('@turbowarp/json');
 const readFileToBuffer = require('../fixtures/readProjectFile').readFileToBuffer;
 const makeTestStorage = require('../fixtures/make-test-storage');
 const VirtualMachine = require('../../src/virtual-machine');
@@ -142,5 +143,64 @@ test('GANDI-947: 帧率设成 30 也会写进配置注释', async t => {
     next.setFramerate(60);
     await next.loadProject(saved);
     t.equal(next.runtime.frameLoop.framerate, 30);
+    t.end();
+});
+
+test('作品设置全部显式写进配置注释，重启后逐项恢复', async t => {
+    const project = readFileToBuffer(path.resolve(__dirname, '../fixtures/tw-stored-settings/no-comment.sb3'));
+    const vm = makeVM();
+    await vm.loadProject(project);
+    vm.setFramerate(60);
+    vm.setRuntimeOptions({maxClones: Infinity, fencing: true});
+    vm.setInterpolation(true);
+    vm.runtime.setEnhancedBlocks(true);
+    vm.setTurboMode(true);
+    vm.setCompilerOptions({enabled: true});
+    vm.runtime._headlessHq = true;
+    vm.storeProjectOptions();
+
+    const comment = vm.runtime.findProjectOptionsComment();
+    t.ok(comment, '保存后有配置注释');
+    const line = comment.text.split('\n').find(i => i.endsWith(' // _twconfig_'));
+    const parsed = ExtendedJSON.parse(line.replace(' // _twconfig_', ''));
+    for (const key of ['framerate', 'compiled', 'turbo', 'interpolation', 'enhancedBlocks', 'hq', 'width', 'height']) {
+        t.ok(Object.prototype.hasOwnProperty.call(parsed, key), `写明 ${key}`);
+    }
+    t.ok(parsed.runtimeOptions && Object.prototype.hasOwnProperty.call(parsed.runtimeOptions, 'maxClones'), '写明 maxClones');
+    t.ok(Object.prototype.hasOwnProperty.call(parsed.runtimeOptions, 'fencing'), '写明 fencing');
+
+    const next = makeVM();
+    await next.loadProject(vm.toJSON());
+    t.equal(next.runtime.frameLoop.framerate, 60);
+    t.equal(next.runtime.runtimeOptions.maxClones, Infinity);
+    t.equal(next.runtime.runtimeOptions.fencing, true);
+    t.equal(next.runtime.interpolationEnabled, true);
+    t.equal(next.runtime.enhancedBlocks, true);
+    t.equal(next.runtime.turboMode, true);
+    t.equal(next.runtime.compilerOptions.enabled, true);
+    t.equal(Boolean(next.runtime._headlessHq), true);
+    t.end();
+});
+
+test('老作品省略的设置项在保存时补全，避免重启后丢失', async t => {
+    const project = readFileToBuffer(path.resolve(__dirname, '../fixtures/tw-stored-settings/no-comment.sb3'));
+    const vm = makeVM();
+    await vm.loadProject(project);
+    const stage = vm.runtime.getTargetForStage();
+    stage.comments['legacy'] = {
+        text: ['Configuration', '{"framerate":60,"compiled":true,"width":640} // _twconfig_'].join('\n')
+    };
+    vm.runtime.parseProjectOptions();
+    t.equal(vm.runtime.frameLoop.framerate, 60);
+    t.equal(vm.runtime.compilerOptions.enabled, true);
+    vm.storeProjectOptions();
+
+    const comment = vm.runtime.findProjectOptionsComment();
+    const line = comment.text.split('\n').find(i => i.endsWith(' // _twconfig_'));
+    const parsed = ExtendedJSON.parse(line.replace(' // _twconfig_', ''));
+    for (const key of ['framerate', 'compiled', 'turbo', 'interpolation', 'enhancedBlocks', 'hq', 'width', 'height']) {
+        t.ok(Object.prototype.hasOwnProperty.call(parsed, key), `补全 ${key}`);
+    }
+    t.ok(parsed.runtimeOptions && Object.prototype.hasOwnProperty.call(parsed.runtimeOptions, 'maxClones'), '补全 maxClones');
     t.end();
 });
