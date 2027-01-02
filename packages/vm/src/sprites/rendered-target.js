@@ -1925,7 +1925,6 @@ class RenderedTarget extends Target {
         newClone.x = this.x;
         newClone.y = this.y;
         newClone.direction = this.direction;
-        newClone.cloneLayerSide = this.cloneLayerSide;
         newClone.draggable = this.draggable;
         newClone.visible = this.visible;
         newClone._stretch = this._stretch.slice();
@@ -2012,8 +2011,6 @@ class RenderedTarget extends Target {
      */
     onGreenFlag () {
         this.clearEffects();
-        // 「设置接下来克隆体克隆在我 [前面/后面]」点绿旗回到默认的后面
-        this.cloneLayerSide = 'behind';
     }
 
     /**

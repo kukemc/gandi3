@@ -21,9 +21,6 @@ class Scratch3MotionBlocks {
         return {
             motion_movesteps: this.moveSteps,
             motion_movegrids: this.moveGrids,
-            // 原版增强（反馈 GANDI-936）
-            motion_moveindirection: this.moveInDirection,
-            motion_changexyby: this.changeXY,
             motion_gotoxy: this.goToXY,
             motion_goto: this.goTo,
             motion_turnright: this.turnRight,
@@ -100,29 +97,6 @@ class Scratch3MotionBlocks {
         const dx = steps * Math.cos(radians);
         const dy = steps * Math.sin(radians);
         target.setXY(target.x + dx, target.y + dy);
-    }
-
-    /**
-     * 向某个方向移动若干步，不改变角色自己的朝向（原版增强，反馈 GANDI-936）。
-     * 方向和「面向」同一个约定：0 向上、90 向右。
-     * @param {object} args 积木的输入。
-     * @param {object} util 积木工具。
-     */
-    moveInDirection (args, util) {
-        this._moveInDirection(Cast.toNumber(args.DIRECTION), Cast.toNumber(args.STEPS), util.target);
-    }
-    _moveInDirection (direction, steps, target) { // used by compiler
-        const radians = MathUtil.degToRad(direction);
-        target.setXY(target.x + (steps * Math.sin(radians)), target.y + (steps * Math.cos(radians)));
-    }
-
-    /**
-     * 同时将 x、y 坐标增加（原版增强，反馈 GANDI-936）。
-     * @param {object} args 积木的输入。
-     * @param {object} util 积木工具。
-     */
-    changeXY (args, util) {
-        util.target.setXY(util.target.x + Cast.toNumber(args.DX), util.target.y + Cast.toNumber(args.DY));
     }
 
     moveGrids (args, util) {
