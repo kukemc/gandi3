@@ -555,6 +555,24 @@ Blockly.Gesture.prototype.startDraggingBlock_ = function() {
   this.blockDragger_ = new Blockly.BlockDragger(this.targetBlock_,
       this.startWorkspace_);
   this.blockDragger_.cameFromFlyout_ = !!this.cameFromFlyout_;
+  if (this.dragFrameSources_) {
+    var origins = this.dragFrameSources_;
+    var dragging = this.blockDragger_.draggingBlock_;
+    for (var oi = 0; oi < origins.length; oi++) {
+      if (origins[oi].block === dragging) {
+        this.blockDragger_.highlightSourceFrame_ = origins[oi].frame;
+      } else if (dragging) {
+        var leadXY = dragging.getRelativeToSurfaceXY();
+        var otherXY = origins[oi].block.getRelativeToSurfaceXY();
+        this.blockDragger_.highlightFollowers_.push({
+          block: origins[oi].block,
+          frame: origins[oi].frame,
+          dx: otherXY.x - leadXY.x,
+          dy: otherXY.y - leadXY.y
+        });
+      }
+    }
+  }
   this.blockDragger_.externalStartEvent_ = this.externalStartEvent_;
   this.blockDragger_.startBlockDrag(this.mostRecentEvent_, this.currentDragDeltaXY_);
   this.blockDragger_.dragBlock(this.mostRecentEvent_,
