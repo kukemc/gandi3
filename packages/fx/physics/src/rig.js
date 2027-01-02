@@ -149,6 +149,11 @@ const layersOf = v => {
     if (v === undefined || v === null || v === 'all' || v === '') {
         return 'all';
     }
+    // 积木「把我与碰撞层 … 的碰撞设为 关」把最后一层也关掉时是 'none'：一层都不撞。
+    // 装配里不选仍然是全撞，老作品不受影响
+    if (v === 'none') {
+        return 'none';
+    }
     const list = Array.isArray(v) ? v : String(v).split(/[,，\s]+/);
     const out = list.map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 16);
     return out.length ? out : 'all';

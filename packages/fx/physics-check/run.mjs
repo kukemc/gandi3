@@ -10,7 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url)),
     root = path.join(here, '..'),
     out = fs.mkdtempSync(path.join(os.tmpdir(), 'physics-check-'));
 let failed = false;
-for (const name of ['slopes', 'behave', 'liquid-hats', 'targets', 'startup', 'drive', 'palette']) {
+for (const name of ['slopes', 'behave', 'liquid-hats', 'targets', 'startup', 'drive', 'palette', 'collision-layers']) {
     const file = path.join(out, name + '.mjs');
     await esbuild.build({
         entryPoints: [path.join(here, name + '.mjs')],

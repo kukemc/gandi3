@@ -5,7 +5,7 @@ import {parseColor} from '@gandi-engine/fx-core/src/color.js';
 import {appendSprites, explicitTarget, markActorBlocks, selectedTargets, singleTarget, targetId} from '@gandi-engine/fx-core/src/targets.js';
 import {ID, UNIT_SCALE, pathPatch, getPath, number} from './config.js';
 import {validateProperty} from './schema.js';
-import {PHYSICS_NS, FEEL_KEYS} from './rig.js';
+import {PHYSICS_NS, FEEL_KEYS, layersOf} from './rig.js';
 import {PLATFORMER_LIMITS} from './platformer.js';
 import {EN} from './l10n-en.js';
 import {configureSurface, configureElevation, changeElevation, nextElevationStep} from './elevation.js';
@@ -101,6 +101,7 @@ const MY_VALUES = [
     ['friction', '摩擦'],
     ['restitution', '弹性'],
     ['gravityScale', '重力倍率'],
+    ['layer', '碰撞层'],
     ['kind', '物理类型'],
     ['x', '物理 x 坐标'],
     ['y', '物理 y 坐标'],
@@ -406,6 +407,26 @@ const isWorld = keyFinder([[WORLD, '世界']], 'jointOthers');
 /** 没填、填了「任意…」：都算任意。 */
 const anyOf = v => v === undefined || v === null || v === '' || isAny(v) !== null;
 
+/**
+ * 「把我撞的碰撞层设为」的输入：「全部」/ all / 空 → 'all'；「无」/ none → 'none'；
+ * 其余是层号，逗号、顿号或空格分开（也可以是 JSON 数组）。
+ */
+const parseCollideLayers = v => {
+    const text = String(v ?? '').trim();
+    if (!text || text === '全部' || text.toLowerCase() === 'all') return 'all';
+    if (text === '无' || text.toLowerCase() === 'none') return 'none';
+    let list;
+    try {
+        const parsed = JSON.parse(text);
+        list = Array.isArray(parsed) ? parsed : [parsed];
+    } catch {
+        list = text.replace(/^\[|\]$/g, '').split(/[,，、\s]+/).filter(Boolean);
+    }
+    const out = [...new Set(list.map(Number))];
+    if (!out.length || out.some(n => !Number.isInteger(n) || n < 1 || n > 16)) throw Error('碰撞层要在 1–16 之间：' + text);
+    return out.length === 16 ? 'all' : out.sort((a, b) => a - b);
+};
+
 const on = v => v === 'on' || v === true || v === 'true' || v === 1 || v === '开';
 const truthy = v => v === true || v === 'true' || v === 1 || v === '1';
 const finiteNumber = v => {
@@ -580,6 +601,12 @@ export function physicsBlocks(ext) {
             cmd('setContactMode', '与 [OTHER] [MODE]',
                 {OTHER: menu('actors', ALL_ACTORS), MODE: menu('contactModes', 'dash')},
                 {...me, tooltip: t('只改变双方的阻挡，仍可检测接触。直线冲刺看发起方，单轴控速不算。只对当前选中的物体生效。')}),
+            cmd('setCollidesWith', '把我撞的碰撞层设为 [LAYERS]', {LAYERS: str('全部')},
+                {...me, tooltip: t('填「全部」，或要撞的层号，如 1,3。填「无」就什么都不撞。只改我撞谁，对方撞不撞我看对方的设置。')}),
+            cmd('setLayerCollision', '把我与碰撞层 [LAYER] 的碰撞设为 [ONOFF]',
+                {LAYER: num(2), ONOFF: menu('onOffs', 'off')},
+                {...me, tooltip: t('开或关我和某一层（1–16）的碰撞。原来是「全部」时关掉一层，其余层照撞。')}),
+            rep('collidesWithValue', '我撞的碰撞层', {}, me),
 
             fold('施力与位移', true),
             cmd('blast', '把 [TARGET] 从 x [X] y [Y] 向外推 半径 [RADIUS] 力度 [POWER]',
@@ -1362,6 +1389,7 @@ export const physicsMethods = {
                 // 读到的是键（和「把我的物理设为」的下拉同一组），不是下拉上显示的字：换了界面语言也一样
                 return d.on === true ? String(d.type || 'dynamic') : 'off';
             }
+            if (key === 'layer') return Number(this.myData(u).layer) || 1;
             if (['mass', 'friction', 'restitution', 'gravityScale'].includes(key)) return Number(this.myData(u)[key]);
             if (key === 'driveRemaining') {
                 const entry = this.mine(u);
@@ -1384,6 +1412,47 @@ export const physicsMethods = {
     },
     whenImpact(a, u) {
         return (this.event(u)?.impulse || 0) > Number(a.VALUE);
+    },
+
+    /* ---- 碰撞层 ---- */
+    /** 「撞哪些」现在的样子：'all'、'none'，或去重排好的层号数组。 */
+    collideLayers(u) {
+        const v = layersOf(this.myData(u).collidesWith);
+        return v === 'none' ? 'none' : v === 'all' ? 'all' : [...v].sort((a, b) => a - b);
+    },
+    setCollidesWith(a, u) {
+        return this.afterBody(u, () =>
+            this.safe(() => {
+                this.overrideMine(u, {collidesWith: parseCollideLayers(a.LAYERS)});
+            })
+        );
+    },
+    setLayerCollision(a, u) {
+        return this.afterBody(u, () =>
+            this.safe(() => {
+                const layer = Math.round(finiteNumber(a.LAYER));
+                if (layer < 1 || layer > 16) throw Error('碰撞层要在 1–16 之间：' + a.LAYER);
+                const onoff = on(a.ONOFF),
+                    now = this.collideLayers(u);
+                let next;
+                if (now === 'all') {
+                    // 全撞时关掉一层：其余 15 层照撞
+                    next = onoff ? 'all' : Array.from({length: 16}, (_, i) => i + 1).filter(n => n !== layer);
+                } else {
+                    const set = new Set(now === 'none' ? [] : now);
+                    if (onoff) set.add(layer);
+                    else set.delete(layer);
+                    next = set.size === 0 ? 'none' : set.size === 16 ? 'all' : [...set].sort((x, y) => x - y);
+                }
+                this.overrideMine(u, {collidesWith: next});
+            })
+        );
+    },
+    collidesWithValue(a, u) {
+        return this.safe(() => {
+            const now = this.collideLayers(u);
+            return Array.isArray(now) ? now.join(',') : now;
+        }, 'all');
     },
 
     /* ---- 运动 ---- */

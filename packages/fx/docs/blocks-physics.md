@@ -66,6 +66,9 @@ opcode、参数名（`arguments` 的键和键序）、菜单的键、存档键�
 | `otherValue(PROP)` | 碰到的角色的 [PROP] | | `otherProps`（收积木）：`x` `y` `direction` `costume` `name`；别的字当对方的变量名读 |
 | `whenImpact(VALUE)` | 当我被撞的力度超过 [VALUE] | ✓ | 帽子 |
 | `setContactMode(OTHER, MODE)` | 与 [OTHER] [MODE] | ✓ | `dash` 只在直线冲刺时穿过，`pass` 只检测不阻挡，`normal` 恢复原碰撞规则 |
+| `setCollidesWith(LAYERS)` | 把我撞的碰撞层设为 [LAYERS] | ✓ | `全部`/`all`，或层号如 `1,3`；`无`/`none` 什么都不撞 |
+| `setLayerCollision(LAYER, ONOFF)` | 把我与碰撞层 [LAYER] 的碰撞设为 [ONOFF] | ✓ | 开或关我和某一层（1–16）的碰撞 |
+| `collidesWithValue()` | 我撞的碰撞层 | ✓ | `all`、`none`，或层号如 `1,3` |
 
 ### 施力与位移
 
@@ -216,7 +219,7 @@ opcode、参数名（`arguments` 的键和键序）、菜单的键、存档键�
 
 ## 没有积木的
 
-- 类型、质量模式、角色的模式、其余的手感参数、碰撞层「撞哪些」、隐藏时：装配「物理」一节。
+- 类型、质量模式、角色的模式、其余的手感参数、隐藏时：装配「物理」一节。碰撞层「撞哪些」也能用 `setCollidesWith` / `setLayerCollision` 在运行中改。
 - 视角、边界、画面插值、时钟、鼠标拖拽：舞台的场景设置。
 - 粒子接物理：粒子效果的层里开「物理」，粒子包调物理的 `attach(发射器 id, spec)`。物理不出积木、不存档。
 - 物理性能、最近的错误：调试面板「引擎」页。
