@@ -30,6 +30,7 @@ import {fieldsFor, readField, subscribeProviders} from '../providers';
 import {describeValue} from '../values';
 import {Icon, type IconName} from './icons';
 import {setLayout, setUi, useUi} from './ui';
+import SpriteJsonField from './SpriteJsonField';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -600,16 +601,37 @@ const FieldValue: React.FC<{value: unknown; onCommit?: (raw: string) => void}> =
     );
 };
 
-const Rows: React.FC<{title: string; icon: IconName; items: {key: string; label: string; value: unknown; commit?: (raw: string) => void}[]}> = ({title, icon, items}) => (
+interface DetailItem {
+    key: string;
+    label: string;
+    value: unknown;
+    commit?: (raw: string) => void;
+    /** 私有列表原来仍显示项数，展开时读取这一实例的列表内容。 */
+    list?: {value: unknown};
+}
+
+const Rows: React.FC<{title: string; icon: IconName; items: DetailItem[]; target?: object}> = ({title, icon, items, target}) => (
     items.length === 0 ? null : (
         <section className="gdp2-sec">
             <header><h4><Icon name={icon} size={14} />{title}</h4></header>
             <div className="gdp2-fields">
                 {items.map(it => (
-                    <div key={it.key} className="gdp2-field">
-                        <span className="gdp2-flabel" title={it.label}>{it.label}</span>
-                        <FieldValue value={it.value} onCommit={it.commit} />
-                    </div>
+                    target ? (
+                        <SpriteJsonField
+                            key={it.key}
+                            target={target}
+                            label={it.label}
+                            value={it.list ? it.list.value : it.value}
+                            list={!!it.list}
+                        >
+                            <FieldValue value={it.value} onCommit={it.commit} />
+                        </SpriteJsonField>
+                    ) : (
+                        <div key={it.key} className="gdp2-field">
+                            <span className="gdp2-flabel" title={it.label}>{it.label}</span>
+                            <FieldValue value={it.value} onCommit={it.commit} />
+                        </div>
+                    )
                 ))}
             </div>
         </section>
@@ -656,9 +678,13 @@ const InstanceDetail: React.FC<{target: Any; entries: Entry[]; index: number}> =
             writeValue(e, parseInput(raw), target);
         }
     }));
-    const lists = entries.filter(e => e.kind === 'list').map(e => ({
-        key: e.key, label: e.name, value: t('{n} 项', {n: fmtCount((target.variables?.[e.varId]?.value ?? []).length)})
-    }));
+    const lists: DetailItem[] = entries.filter(e => e.kind === 'list').map(e => {
+        const value = target.variables?.[e.varId]?.value;
+        return {
+            key: e.key, label: e.name, value: t('{n} 项', {n: fmtCount((value ?? []).length)}),
+            list: {value}
+        };
+    });
     const byProvider = new Map<string, {key: string; label: string; value: unknown; commit?: (raw: string) => void}[]>();
     for (const f of fieldsFor(target)) {
         const list = byProvider.get(f.provider) ?? [];
@@ -706,9 +732,9 @@ const InstanceDetail: React.FC<{target: Any; entries: Entry[]; index: number}> =
                 <Rows title={t('运动')} icon="activity" items={motion} />
                 <Rows title={t('外观')} icon="eye" items={looks} />
                 <Rows title={t('声音')} icon="broadcast" items={sound} />
-                <Rows title={t('私有变量')} icon="variable" items={vars} />
-                <Rows title={t('私有列表')} icon="list" items={lists} />
-                {[...byProvider].map(([provider, items]) => <Rows key={provider} title={t(provider)} icon="sparkle" items={items} />)}
+                <Rows title={t('私有变量')} icon="variable" items={vars} target={target} />
+                <Rows title={t('私有列表')} icon="list" items={lists} target={target} />
+                {[...byProvider].map(([provider, items]) => <Rows key={provider} title={t(provider)} icon="sparkle" items={items} target={target} />)}
             </div>
         </div>
     );

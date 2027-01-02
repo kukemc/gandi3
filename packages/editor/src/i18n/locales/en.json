@@ -10530,5 +10530,15 @@
   "，没有鼓组": ", no drum kits",
   "，超过了 {p} ms 的预算（{p2} 帧）": ", over the {p} ms budget ({p2} fps)",
   "，采样未压缩": ", uncompressed samples",
-  "按网址加载扩展。": "Load an extension from a URL."
+  "按网址加载扩展。": "Load an extension from a URL.",
+  "格式化 JSON": "Formatted JSON",
+  "复制 JSON": "Copy JSON",
+  "内容过多，其余内容未显示": "Too much content; the rest is not shown",
+  "再显示 {n} 项": "Show {n} more",
+  "还有 {n} 项": "{n} more remaining",
+  "循环引用": "Circular reference",
+  "内容较多，已显示前 {n} 行": "Showing the first {n} rows",
+  "显示更多内容": "Show more content",
+  "收起 {name}": "Collapse {name}",
+  "展开 {name}": "Expand {name}"
 }
