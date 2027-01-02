@@ -14,6 +14,7 @@ import {cachedImageURL, resolveImageURL} from './assets';
 import {cssVariables, ThemeDoc} from './model';
 import {BLOCKS_THEME_VARS} from './blocksContract';
 import {updateColorMixCompat} from './colorMixCompat';
+import {normalizePanelOpacity} from './panelOpacity';
 
 type Listener = (doc: ThemeDoc, revision: number) => void;
 
@@ -131,6 +132,15 @@ export const setThemeRoot = (el: HTMLElement | null): void => {
     themeRoot = el;
 };
 
+// Only the editor installs this personal preference; standalone players keep their own theme.
+let panelOpacity: number | null = null;
+export const setThemePanelOpacity = (value: unknown): void => {
+    const next = normalizePanelOpacity(value);
+    if (next === panelOpacity) return;
+    panelOpacity = next;
+    if (current) applyTheme(current);
+};
+
 export const applyTheme = (doc: ThemeDoc, options: ApplyOptions = {}): void => {
     const root = themeRoot ?? document.documentElement;
     const ownsPage = root === document.documentElement;
@@ -139,7 +149,7 @@ export const applyTheme = (doc: ThemeDoc, options: ApplyOptions = {}): void => {
     if (options.crossfade) {
         crossfade(root);
     }
-    writeVars(root, {...BLOCKS_THEME_VARS, ...cssVariables(doc, url)});
+    writeVars(root, {...BLOCKS_THEME_VARS, ...cssVariables(doc, url, panelOpacity)});
     root.dataset.theme = doc.base;
     // gandi-blocks 有一条规则按裸的 theme 属性分叉，一并写上。只写在自己的页面上。
     if (ownsPage) root.setAttribute('theme', doc.base);
@@ -165,7 +175,7 @@ export const applyTheme = (doc: ThemeDoc, options: ApplyOptions = {}): void => {
     }
     syncBgFollow(root, follow ? url : null);
     // 浮窗透明：低于 1 挂上 glass，theme.css 里浮窗改按 --g-float-* 那几条画。
-    if ((doc.shape.floatAlpha ?? 1) < 0.999) {
+    if ((doc.shape.floatAlpha ?? 1) < 0.999 && panelOpacity !== 100) {
         root.dataset.float = 'glass';
     } else {
         delete root.dataset.float;

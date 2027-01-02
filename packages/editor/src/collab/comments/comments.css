@@ -643,7 +643,7 @@ html.gc-placing .injectionDiv {
  * 浅色主题下同一套也成立（底是浅的，字是深的）。
  */
 .gc-chat {
-    --gc-glass: color-mix(in srgb, var(--g-panel-solid, var(--g-panel)) 74%, transparent);
+    --gc-glass: var(--g-ui-panel-bg, color-mix(in srgb, var(--g-panel-solid, var(--g-panel)) 74%, transparent));
     --gc-glass-line: color-mix(in srgb, var(--g-text) 11%, transparent);
     position: fixed;
     z-index: 210;

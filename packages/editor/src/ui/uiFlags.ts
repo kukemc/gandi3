@@ -10,6 +10,7 @@
  * 默认那一档不该在 DOM 上留痕迹，选择器也就不用为它多绕一层。
  */
 import {getSettings, onSettingsChanged, type Settings} from '@/settings';
+import {setThemePanelOpacity} from '@/themes/apply';
 
 /*
  * 没有悬停的设备（平板、手机）上「靠近自动展开」一律当作关。
@@ -22,6 +23,7 @@ const noHover = typeof window.matchMedia === 'function' ? window.matchMedia('(ho
 
 const apply = (s: Settings): void => {
     const root = document.documentElement;
+    setThemePanelOpacity(s.panelOpacity);
     if (s.hoverExpand && !noHover?.matches) {
         root.removeAttribute('data-hover-expand');
     } else {

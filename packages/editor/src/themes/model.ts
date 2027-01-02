@@ -13,6 +13,7 @@
 import {normalizeCat, type ThemeCat} from './cats';
 import {isBlockPalette, paintBlock, paletteFields, type BlockPalette} from './blockPalette';
 import {adjustL, isColour, mix, nearColour, parseColour, toHex, withAlpha} from './colour';
+import {normalizePanelOpacity} from './panelOpacity';
 import {ICON_SLOTS, type IconSlot} from '@/files/icons/glyphs';
 import {tm} from '@/i18n';
 
@@ -474,20 +475,39 @@ const num = (v: unknown, fallback: number, lo: number, hi: number): number => {
  * 整套主题算成 CSS 变量。`imageURL` 是背景图解析出来的地址（blob: 或 http），
  * 还没解析出来就传 null，引擎稍后补写那一条。
  */
-export const cssVariables = (doc: ThemeDoc, imageURL: string | null): Record<string, string> => {
+export const cssVariables = (doc: ThemeDoc, imageURL: string | null, panelOpacity: number | null = null): Record<string, string> => {
     const vars: Record<string, string> = {};
     const colours = resolveColours(doc);
     const bg = doc.background;
     const showImage = !!(bg && bg.image);
-    const alpha = showImage ? num(bg.surfaceAlpha, 0.8, 0.05, 1) : 1;
+    const customOpacity = normalizePanelOpacity(panelOpacity);
+    const themeAlpha = showImage ? num(bg.surfaceAlpha, 0.8, 0.05, 1) : 1;
+    const alpha = showImage && customOpacity !== null ? Math.max(themeAlpha, customOpacity / 100) : themeAlpha;
+    const solid = (colour: string): string => {
+        const c = parseColour(colour);
+        return c ? toHex(c) : colour;
+    };
     const veiled = new Set<ColourToken>(
         showImage ? (bg.target === 'app' ? SURFACE_TOKENS : ['blocks-workspace']) : []
     );
     for (const key of COLOUR_TOKENS) {
-        vars[`--g-${key}`] = veiled.has(key) && alpha < 0.999 ? withAlpha(colours[key], alpha) : colours[key];
+        if (veiled.has(key) && customOpacity === 100) {
+            vars[`--g-${key}`] = solid(colours[key]);
+        } else {
+            vars[`--g-${key}`] = veiled.has(key) && alpha < 0.999 ? withAlpha(colours[key], alpha) : colours[key];
+        }
     }
     vars['--g-bg-solid'] = toHex(parseColour(colours.bg) ?? {r: 22, g: 25, b: 31, a: 1});
     vars['--g-panel-solid'] = toHex(parseColour(colours.panel) ?? {r: 36, g: 39, b: 49, a: 1});
+    // Concrete colours work on Chromium 109, whose color-mix fallback needs fixed percentages.
+    if (customOpacity !== null) {
+        const panel = vars['--g-panel-solid'];
+        const atLeast = (minimum: number): string => withAlpha(panel, Math.max(customOpacity, minimum) / 100);
+        vars['--g-ui-panel-bg'] = withAlpha(panel, customOpacity / 100);
+        vars['--g-ui-panel-bg-hover'] = atLeast(94);
+        vars['--g-ui-solid-bg'] = atLeast(93);
+        vars['--g-ui-solid-bg-strong'] = atLeast(96);
+    }
     // 扩展库这类整页不透明的界面用：背景图的「面板透明度」不该让它透出底下的图。
     for (const key of SURFACE_TOKENS) vars[`--g-opaque-${key}`] = colours[key];
 
@@ -506,11 +526,17 @@ export const cssVariables = (doc: ThemeDoc, imageURL: string | null): Record<str
      * data-float='glass' 的浮窗把 --g-panel 那几个换成这些），模糊半径由「毛玻璃」
      * 倍数再乘一次。不透明时原样，浮窗和平时一模一样。
      */
-    const floatAlpha = num(doc.shape.floatAlpha, 1, 0.35, 1);
+    const themeFloatAlpha = num(doc.shape.floatAlpha, 1, 0.35, 1);
+    const floatAlpha = customOpacity !== null && themeFloatAlpha < 0.999 ?
+        Math.max(themeFloatAlpha, customOpacity / 100) : themeFloatAlpha;
     const glass = floatAlpha < 0.999;
     vars['--g-float-alpha'] = String(floatAlpha);
     for (const key of SURFACE_TOKENS) {
-        vars[`--g-float-${key}`] = glass ? withAlpha(colours[key], floatAlpha) : colours[key];
+        if (!glass && customOpacity === 100 && themeFloatAlpha < 0.999) {
+            vars[`--g-float-${key}`] = solid(colours[key]);
+        } else {
+            vars[`--g-float-${key}`] = glass ? withAlpha(colours[key], floatAlpha) : colours[key];
+        }
     }
     vars['--g-float-blur'] = glass ? '18px' : '0px';
     /*

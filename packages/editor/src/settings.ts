@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react';
+import {normalizePanelOpacity} from './themes/panelOpacity';
 
 /**
  * The editor's own settings.
@@ -219,6 +220,8 @@ export interface Settings {
     lockedFloatTitlebar: boolean;
     /** 界面大小（字、图标、间距），见 InterfaceSize。 */
     interfaceSize: InterfaceSize;
+    /** 界面面板底色的不透明度（35..100%）；null 跟随当前主题。 */
+    panelOpacity: number | null;
     /**
      * 瓦片地图：作者自己存的地形排法（一片瓦片的相对位置 → 掩码），跟着账号走，换作品、换一套同样
      * 排法的图都能套用。形状同 scratch-vm 的 terrain.js 的 TEMPLATES。
@@ -429,6 +432,7 @@ const DEFAULTS: Settings = {
     dockedStageCollapseSide: true,
     lockedFloatTitlebar: false,
     interfaceSize: 'auto',
+    panelOpacity: null,
     tilemapTerrainLayouts: [],
     stripTwoColumns: false,
     toolboxFoldSections: true,
@@ -515,6 +519,7 @@ const read = (): Settings => {
                 fileFontSize: normalizeFileFontSize(parsed.fileFontSize ?? FILE_FONT_DEFAULT),
                 fileTabSize: normalizeFileTabSize(parsed.fileTabSize ?? 2),
                 interfaceSize: normalizeInterfaceSize(parsed.interfaceSize),
+                panelOpacity: normalizePanelOpacity(parsed.panelOpacity),
                 tilemapTerrainLayouts: normalizeTerrainLayouts(parsed.tilemapTerrainLayouts)};
         }
     } catch {
@@ -553,6 +558,9 @@ export const onSettingsChanged = (fn: (settings: Settings) => void): (() => void
 };
 
 export const setSetting = <K extends keyof Settings>(key: K, value: Settings[K]): void => {
+    if (key === 'panelOpacity') {
+        value = normalizePanelOpacity(value) as Settings[K];
+    }
     if (current[key] === value) {
         return;
     }

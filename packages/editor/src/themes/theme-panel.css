@@ -1160,3 +1160,23 @@
     margin: 0;
     padding: 14px 12px;
 }
+
+.tp-panel-opacity {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+.tp-panel-opacity-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+    font-size: 11px;
+}
+
+.tp-panel-opacity-actions button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
