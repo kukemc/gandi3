@@ -21,8 +21,8 @@
     --p2-pad: 12px;
     --p2-gap: 12px;
     /* 悬浮卡片:半透明 + 背后模糊,毛玻璃。底色用不透明的 --g-panel-solid 混透明，避免背景图主题里和面板透明度叠乘导致字看不清。 */
-    --p2-glass: color-mix(in srgb, var(--g-panel-solid, var(--g-panel)) 68%, transparent);
-    --p2-glass-strong: color-mix(in srgb, var(--g-panel-solid, var(--g-panel)) 86%, transparent);
+    --p2-glass: var(--g-ui-panel-bg, color-mix(in srgb, var(--g-panel-solid, var(--g-panel)) 68%, transparent));
+    --p2-glass-strong: var(--g-ui-panel-bg, color-mix(in srgb, var(--g-panel-solid, var(--g-panel)) 86%, transparent));
     --p2-ring: color-mix(in srgb, var(--g-accent) 60%, transparent);
     --p2-shadow: 0 6px 24px -12px rgb(0 0 0 / calc(0.55 * var(--g-shadow))), 0 1.5px 4px -2px rgb(0 0 0 / calc(0.3 * var(--g-shadow)));
     --p2-hairline: color-mix(in srgb, var(--g-line) 70%, transparent);

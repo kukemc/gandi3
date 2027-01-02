@@ -49,7 +49,7 @@
     box-sizing: border-box;
     overflow: hidden;
     /* 毛玻璃：底色压得够深才保得住字的对比度，舞台是白的，从后面透上来很亮。 */
-    background: color-mix(in srgb, var(--g-panel-solid) 68%, transparent);
+    background: var(--g-ui-panel-bg, color-mix(in srgb, var(--g-panel-solid) 68%, transparent));
     -webkit-backdrop-filter: blur(calc(28px * var(--g-blur))) saturate(170%);
     backdrop-filter: blur(calc(28px * var(--g-blur))) saturate(170%);
     border: 1px solid color-mix(in srgb, var(--g-text) 14%, transparent);

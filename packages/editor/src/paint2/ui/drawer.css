@@ -69,7 +69,7 @@ html[data-hover-expand="off"] .p2-drawer-edge {
     justify-content: center;
     padding: 0;
     color: var(--g-text-dim);
-    background: color-mix(in srgb, var(--g-panel) 78%, transparent);
+    background: var(--g-ui-panel-bg, color-mix(in srgb, var(--g-panel) 78%, transparent));
     -webkit-backdrop-filter: blur(calc(16px * var(--g-blur)));
     backdrop-filter: blur(calc(16px * var(--g-blur)));
     border: 1px solid var(--p2-hairline);
@@ -81,7 +81,7 @@ html[data-hover-expand="off"] .p2-drawer-edge {
 
 .p2-drawer-handle:hover {
     color: var(--g-text);
-    background: color-mix(in srgb, var(--g-panel) 94%, transparent);
+    background: var(--g-ui-panel-bg-hover, color-mix(in srgb, var(--g-panel) 94%, transparent));
 }
 
 /* ---- 左 ---------------------------------------------------------------- */

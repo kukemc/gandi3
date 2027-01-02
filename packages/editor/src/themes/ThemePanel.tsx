@@ -26,6 +26,8 @@ import {editCurrentTheme} from './editCurrent';
 import {BlockTextSection, CategoryIconSection} from './BlockLookSections';
 import {useThemeActions} from './useThemeActions';
 import {workshopListURL} from '@/ui/workshop';
+import {setSetting, useSettings} from '@/settings';
+import {PANEL_OPACITY_MAX, PANEL_OPACITY_MIN} from './panelOpacity';
 import {LuArrowUpRight} from 'react-icons/lu';
 import Preview from './Preview';
 import './theme-panel.css';
@@ -159,11 +161,12 @@ const Row: React.FC<{label: string; hint?: string; flash?: string; children: Rea
 
 const Range: React.FC<{
     value: number; min: number; max: number; step: number;
-    onChange: (value: number) => void; format?: (value: number) => string; disabled?: boolean;
-}> = ({value, min, max, step, onChange, format, disabled}) => (
+    onChange: (value: number) => void; format?: (value: number) => string; disabled?: boolean; label?: string;
+}> = ({value, min, max, step, onChange, format, disabled, label}) => (
     <span className="tp-range">
         <input
             type="range"
+            aria-label={label}
             min={min}
             max={max}
             step={step}
@@ -175,6 +178,34 @@ const Range: React.FC<{
         <span className="tp-range-value">{format ? format(value) : String(value)}</span>
     </span>
 );
+
+const PanelOpacityRow: React.FC = () => {
+    const {panelOpacity} = useSettings();
+    return (
+        <Row
+            label={i18nT('界面面板不透明度')}
+            hint={i18nT('只调整面板底色，不影响文字和图标；100% 为完全不透明。对所有主题生效，并会提高背景图上的面板和浮窗的不透明度')}
+        >
+            <span className="tp-panel-opacity">
+                <Range
+                    value={panelOpacity ?? 86}
+                    min={PANEL_OPACITY_MIN}
+                    max={PANEL_OPACITY_MAX}
+                    step={1}
+                    label={i18nT('界面面板不透明度')}
+                    format={v => panelOpacity === null ? i18nT('默认') : String(v) + '%'}
+                    onChange={v => setSetting('panelOpacity', v)}
+                />
+                <span className="tp-panel-opacity-actions">
+                    <button type="button" className="tp-link" disabled={panelOpacity === 100}
+                        onClick={() => setSetting('panelOpacity', 100)}>{i18nT('设为完全不透明')}</button>
+                    <button type="button" className="tp-link" disabled={panelOpacity === null}
+                        onClick={() => setSetting('panelOpacity', null)}>{i18nT('恢复默认')}</button>
+                </span>
+            </span>
+        </Row>
+    );
+};
 
 const Segmented = <T extends string>({value, options, onChange}: {
     value: T;
@@ -598,6 +629,7 @@ const ThemePanel: React.FC = () => {
                     <Range value={current.shape.floatAlpha} min={0.35} max={1} step={0.05} format={v => v.toFixed(2)}
                         onChange={v => edit('floatAlpha', doc => { doc.shape.floatAlpha = v; })} />
                 </Row>
+                <PanelOpacityRow />
                 <Row label={i18nT('动效')}>
                     <Segmented<Motion>
                         value={current.shape.motion}

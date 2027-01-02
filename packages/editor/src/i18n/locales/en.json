@@ -10603,5 +10603,8 @@
   "裁掉四周透明的空白，造型在舞台上的位置不变": "Remove transparent borders without moving the costume on the stage",
   "画布没有可裁掉的空白": "The canvas has no transparent borders to trim",
   "裁掉所选造型四周透明的空白，造型在舞台上的位置不变": "Remove transparent borders from the selected costumes without moving them on the stage",
-  "裁掉此角色全部造型的空白": "Trim all costumes of this sprite"
+  "裁掉此角色全部造型的空白": "Trim all costumes of this sprite",
+  "界面面板不透明度": "UI panel opacity",
+  "只调整面板底色，不影响文字和图标；100% 为完全不透明。对所有主题生效，并会提高背景图上的面板和浮窗的不透明度": "Only changes panel backgrounds, not text or icons; 100% is fully opaque. Applies to all themes and increases the opacity of panels over background images and floating windows.",
+  "设为完全不透明": "Make fully opaque"
 }

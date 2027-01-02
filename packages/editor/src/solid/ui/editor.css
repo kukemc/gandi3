@@ -2,7 +2,7 @@
 
 .se { outline: none; }
 /* 画面每一帧都在变，毛玻璃要跟着重新糊一遍，大窗口里拖东西会跟不上手。这里用不透明的底。 */
-.paint-panel:has(.se), .paint-panel:has(.se) .p2 { --p2-glass: color-mix(in srgb, var(--g-panel-solid, var(--g-panel)) 93%, transparent); --p2-glass-strong: color-mix(in srgb, var(--g-panel-solid, var(--g-panel)) 96%, transparent); }
+.paint-panel:has(.se), .paint-panel:has(.se) .p2 { --p2-glass: var(--g-ui-solid-bg, color-mix(in srgb, var(--g-panel-solid, var(--g-panel)) 93%, transparent)); --p2-glass-strong: var(--g-ui-solid-bg-strong, color-mix(in srgb, var(--g-panel-solid, var(--g-panel)) 96%, transparent)); }
 .paint-panel:has(.se) :is(.p2-tools, .p2-nodebar, .p2-zoom, .p2-layers-card, .p2-dock, .p2-timeline, .p2-chip, .p2-drawer-panel, .p2-drawer-handle, .paint-dock-handle) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 .se-ghost { position: fixed; top: 0; left: 0; z-index: 400; pointer-events: none; }
 .se-ghost img { display: block; max-width: 72px; max-height: 72px; opacity: 0.85; }
