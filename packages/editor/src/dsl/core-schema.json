@@ -506,26 +506,6 @@
       "zh": "重复执行直到 ? ? *"
     }
   },
-  "control_setclonelayer": {
-    "shape": "command",
-    "inputs": {},
-    "fields": {
-      "FRONT_BACK": {
-        "options": [
-          "front",
-          "behind"
-        ]
-      }
-    },
-    "parameters": [
-      "FRONT_BACK"
-    ],
-    "category": "control",
-    "text": {
-      "en": "put new clones of me in front of me",
-      "zh": "put new clones of me in front of me"
-    }
-  },
   "control_start_as_clone": {
     "shape": "hat",
     "inputs": {},
@@ -650,23 +630,6 @@
     "text": {
       "en": "wait until ?",
       "zh": "等待 ?"
-    }
-  },
-  "control_waitframes": {
-    "shape": "command",
-    "inputs": {
-      "FRAMES": {
-        "type": "string"
-      }
-    },
-    "fields": {},
-    "parameters": [
-      "FRAMES"
-    ],
-    "category": "control",
-    "text": {
-      "en": "wait ? frames",
-      "zh": "wait ? frames"
     }
   },
   "control_warp": {
@@ -2310,28 +2273,6 @@
       "zh": "play video ? until done"
     }
   },
-  "looks_previousbackdrop": {
-    "shape": "command",
-    "inputs": {},
-    "fields": {},
-    "parameters": [],
-    "category": "looks",
-    "text": {
-      "en": "previous backdrop",
-      "zh": "previous backdrop"
-    }
-  },
-  "looks_previouscostume": {
-    "shape": "command",
-    "inputs": {},
-    "fields": {},
-    "parameters": [],
-    "category": "looks",
-    "text": {
-      "en": "previous costume",
-      "zh": "previous costume"
-    }
-  },
   "looks_say": {
     "shape": "command",
     "inputs": {
@@ -3094,27 +3035,6 @@
       "zh": "将x坐标增加 ?"
     }
   },
-  "motion_changexyby": {
-    "shape": "command",
-    "inputs": {
-      "DX": {
-        "type": "string"
-      },
-      "DY": {
-        "type": "string"
-      }
-    },
-    "fields": {},
-    "parameters": [
-      "DX",
-      "DY"
-    ],
-    "category": "motion",
-    "text": {
-      "en": "change x by ? y by ?",
-      "zh": "change x by ? y by ?"
-    }
-  },
   "motion_changeyby": {
     "shape": "command",
     "inputs": {
@@ -3384,27 +3304,6 @@
     "text": {
       "en": "move ? grids(40 steps)",
       "zh": "移动 ? 格(40步)"
-    }
-  },
-  "motion_moveindirection": {
-    "shape": "command",
-    "inputs": {
-      "STEPS": {
-        "type": "string"
-      },
-      "DIRECTION": {
-        "type": "string"
-      }
-    },
-    "fields": {},
-    "parameters": [
-      "STEPS",
-      "DIRECTION"
-    ],
-    "category": "motion",
-    "text": {
-      "en": "move ? steps towards direction ?",
-      "zh": "move ? steps towards direction ?"
     }
   },
   "motion_movesteps": {
@@ -4839,17 +4738,6 @@
       "zh": "frame rate"
     }
   },
-  "sensing_istopmost": {
-    "shape": "boolean",
-    "inputs": {},
-    "fields": {},
-    "parameters": [],
-    "category": "sensing",
-    "text": {
-      "en": "on top layer?",
-      "zh": "on top layer?"
-    }
-  },
   "sensing_keyoptions": {
     "shape": "reporter",
     "inputs": {},
@@ -5031,17 +4919,6 @@
       "zh": "right mouse button down?"
     }
   },
-  "sensing_mouseclickedme": {
-    "shape": "boolean",
-    "inputs": {},
-    "fields": {},
-    "parameters": [],
-    "category": "sensing",
-    "text": {
-      "en": "mouse clicked me?",
-      "zh": "mouse clicked me?"
-    }
-  },
   "sensing_mousedown": {
     "shape": "boolean",
     "inputs": {},
@@ -5128,17 +5005,6 @@
     "text": {
       "en": "Sprite1",
       "zh": "Sprite1"
-    }
-  },
-  "sensing_onstage": {
-    "shape": "boolean",
-    "inputs": {},
-    "fields": {},
-    "parameters": [],
-    "category": "sensing",
-    "text": {
-      "en": "on stage?",
-      "zh": "on stage?"
     }
   },
   "sensing_persecond": {

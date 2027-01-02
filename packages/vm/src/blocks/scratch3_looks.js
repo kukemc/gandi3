@@ -337,8 +337,6 @@ class Scratch3LooksBlocks {
             looks_switchbackdroptoandwait: this.switchBackdropAndWait,
             looks_nextcostume: this.nextCostume,
             looks_nextbackdrop: this.nextBackdrop,
-            looks_previouscostume: this.previousCostume,
-            looks_previousbackdrop: this.previousBackdrop,
             looks_changeeffectby: this.changeEffect,
             looks_seteffectto: this.setEffect,
             looks_cleargraphiceffects: this.clearEffects,
@@ -584,12 +582,6 @@ class Scratch3LooksBlocks {
         );
     }
 
-    previousCostume (args, util) {
-        this._setCostume(
-            util.target, util.target.currentCostume - 1, true
-        );
-    }
-
     switchBackdrop (args) {
         this._setBackdrop(this.runtime.getTargetForStage(), args.BACKDROP);
     }
@@ -636,13 +628,6 @@ class Scratch3LooksBlocks {
         const stage = this.runtime.getTargetForStage();
         this._setBackdrop(
             stage, stage.currentCostume + 1, true
-        );
-    }
-
-    previousBackdrop () {
-        const stage = this.runtime.getTargetForStage();
-        this._setBackdrop(
-            stage, stage.currentCostume - 1, true
         );
     }
 

@@ -838,58 +838,6 @@ Blockly.Blocks['motion_follow'] = {
   }
 };
 
-/*
- * 以下是 Gandi 补的运动积木（原版增强，反馈 GANDI-936）。
- */
-
-Blockly.Blocks['motion_moveindirection'] = {
-  /**
-   * Move steps towards a direction without changing the sprite's own direction.
-   * @this Blockly.Block
-   */
-  init: function() {
-    this.jsonInit({
-      "message0": Blockly.Msg.MOTION_MOVEINDIRECTION,
-      "args0": [
-        {
-          "type": "input_value",
-          "name": "DIRECTION"
-        },
-        {
-          "type": "input_value",
-          "name": "STEPS"
-        }
-      ],
-      "category": Blockly.Categories.motion,
-      "extensions": ["colours_motion", "shape_statement"]
-    });
-  }
-};
-
-Blockly.Blocks['motion_changexyby'] = {
-  /**
-   * Change X and Y at the same time.
-   * @this Blockly.Block
-   */
-  init: function() {
-    this.jsonInit({
-      "message0": Blockly.Msg.MOTION_CHANGEXYBY,
-      "args0": [
-        {
-          "type": "input_value",
-          "name": "DX"
-        },
-        {
-          "type": "input_value",
-          "name": "DY"
-        }
-      ],
-      "category": Blockly.Categories.motion,
-      "extensions": ["colours_motion", "shape_statement"]
-    });
-  }
-};
-
 Blockly.Blocks['motion_unfollow'] = {
   /**
    * Unbind this sprite/clone from its follow target.
