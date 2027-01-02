@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {
-    LuBox, LuBrush, LuChevronDown, LuClipboardPaste, LuCopy, LuCopyPlus, LuCornerLeftUp, LuCrosshair,
+    LuBox, LuBrush, LuChevronDown, LuCrop, LuClipboardPaste, LuCopy, LuCopyPlus, LuCornerLeftUp, LuCrosshair,
     LuDownload, LuFlipHorizontal2, LuFlipVertical2, LuFolder, LuFolderInput, LuFolderPlus,
     LuImages, LuLayers, LuLayoutGrid, LuMove, LuPackage, LuPalette, LuPencil, LuPlay,
     LuScaling, LuScissors, LuSettings2, LuShuffle, LuSplit, LuSquare, LuTrash2, LuUngroup, LuUpload, LuX
@@ -1376,6 +1376,12 @@ const Timeline: React.FC<Props> = ({
                 icon: <LuPalette size={14} />,
                 onClick: () => openRecolour(ids)
             },
+            {
+                label: t('裁掉空白'),
+                icon: <LuCrop size={14} />,
+                disabled: !ids.length || !canEdit('edit.costumes'),
+                onClick: () => runEdit(ids, {kind: 'trim'})
+            },
             ...(items.some(item => isBitmapCostume(targetById(targetId)?.getCostumes?.()[item.index])) ? [{
                 label: t('去除背景'),
                 icon: <LuScissors size={14} />,
@@ -1749,6 +1755,12 @@ const Timeline: React.FC<Props> = ({
                     icon: <LuPalette size={14} />,
                     onClick: () => openRecolour([item.id as string])
                 },
+                {
+                    label: t('裁掉空白'),
+                    icon: <LuCrop size={14} />,
+                    disabled: !canEdit('edit.costumes'),
+                    onClick: () => runEdit([item.id as string], {kind: 'trim'})
+                },
                 ...(isBitmapCostume(targetById(targetId)?.getCostumes?.()[index]) ? [{
                     label: t('去除背景'),
                     icon: <LuScissors size={14} />,
@@ -1855,6 +1867,15 @@ const Timeline: React.FC<Props> = ({
     /** 右键空白处：站在这一层能做什么。 */
     const blankMenu = (paths: string[] = []): ContextMenuItem[] => [
         ...addItems(),
+        {
+            label: t('裁掉此角色全部造型的空白'),
+            icon: <LuCrop size={14} />,
+            disabled: !canEdit('edit.costumes') || !targetById(targetId)?.getCostumes?.().length,
+            onClick: () => {
+                const all: {id?: string | number | null}[] = targetById(targetId)?.getCostumes?.() ?? [];
+                runEdit(all.filter(c => c.id !== undefined && c.id !== null).map(c => String(c.id)), {kind: 'trim'});
+            }
+        },
         {
             label: t('新建文件夹'),
             icon: <LuFolderPlus size={14} />,
@@ -2330,6 +2351,16 @@ const Timeline: React.FC<Props> = ({
                                     onClick={e => openMenuUnder(
                                         e.currentTarget as HTMLElement, manyMenu(pickedItems))}
                                 >{t('已选 {n} 张', {n: pickedItems.length})}</button>
+                                <button
+                                    type="button"
+                                    className="p2-tl-picked-trim"
+                                    title={t('裁掉所选造型四周透明的空白，造型在舞台上的位置不变')}
+                                    disabled={!canEdit('edit.costumes')}
+                                    onClick={() => runEdit(
+                                        pickedItems.map(item => item.id).filter((id): id is string => id !== null),
+                                        {kind: 'trim'}
+                                    )}
+                                ><LuCrop size={12} />{t('裁掉空白')}</button>
                                 <button
                                     type="button"
                                     className="p2-tl-picked-x"

@@ -6,7 +6,7 @@ import {
     BitmapDoc, Blocked, GroupLayer, History, Layer, LayerId, PaintLayer, TextSpec, findLayer, flattenDoc, newLayerId, paintLayer,
     paintable, patchLayer, replaceLayer
 } from '../model/doc';
-import {extentFor, reframe, shiftLayers, snug, spillOf} from '../model/extent';
+import {extentFor, reframe, shiftLayers, snug, spillOf, trimDoc} from '../model/extent';
 import {FillOptions, growMask} from '../model/fill';
 import {Filter, mixBy} from '../model/filter';
 import {GradientKind} from '../model/gradient';
@@ -1801,14 +1801,16 @@ export class BitmapSession {
     }
 
     /** 裁掉四周的空白。 */
-    trim (): void {
+    trim (): boolean {
         this.finish();
         this.settle();
         const {doc} = this.state;
-        const box = Surface.from(flattenDoc(doc), doc.width, doc.height).bounds();
-        if (box && (box.width < doc.width || box.height < doc.height)) {
-            this.resizeCanvas(box.width, box.height, -box.x, -box.y);
+        const next = trimDoc(doc);
+        if (next === doc) {
+            return false;
         }
+        this.named(tm('裁掉空白'), () => this.commit(next));
+        return true;
     }
 
     flipCanvas (across: boolean): void {
