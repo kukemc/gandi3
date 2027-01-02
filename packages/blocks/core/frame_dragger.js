@@ -105,6 +105,14 @@ Blockly.FrameDragger = function(frame, workspace) {
    * @private
    */
   this.iconData_ = [];
+
+  /**
+   * How far the workspace has scrolled under the frame while it was held
+   * (wheel scrolling), in pixel units.  See scrolledBy.
+   * @type {goog.math.Coordinate}
+   * @private
+   */
+  this.dragDeltaOffset_ = null;
 };
 
 /**
@@ -197,7 +205,8 @@ Blockly.FrameDragger.prototype.dragFrame = function(e, currentDragDeltaXY) {
   if (!this.started_) {
     return false;
   }
-  this.delta_ = this.pixelsToWorkspaceUnits_(currentDragDeltaXY);
+  this.delta_ = this.pixelsToWorkspaceUnits_(
+      this.adjustDelta_(currentDragDeltaXY));
   this.draggingFrame_.moveDuringDrag(this.delta_);
   this.dragIcons_(this.delta_);
 
@@ -219,6 +228,48 @@ Blockly.FrameDragger.prototype.dragFrame = function(e, currentDragDeltaXY) {
     this.wasOutside_ = isOutside;
   }
   return isOutside;
+};
+
+/**
+ * How far the pointer has moved, less whatever the workspace scrolled under
+ * the frame while it was held.
+ * @param {!goog.math.Coordinate} currentDragDeltaXY The gesture's own figure,
+ *     measured from where the button went down, in pixel units.
+ * @return {!goog.math.Coordinate} The same, less the scroll.
+ * @private
+ */
+Blockly.FrameDragger.prototype.adjustDelta_ = function(currentDragDeltaXY) {
+  if (!this.dragDeltaOffset_) {
+    return currentDragDeltaXY;
+  }
+  return new goog.math.Coordinate(
+      currentDragDeltaXY.x - this.dragDeltaOffset_.x,
+      currentDragDeltaXY.y - this.dragDeltaOffset_.y);
+};
+
+/**
+ * The workspace scrolled under the frame while it was held (wheel scrolling).
+ *
+ * The drag surface moves with the canvas, so on its own the frame and its
+ * stacks would ride off with the scroll and leave the pointer.  Counting the
+ * scroll as travel the other way keeps them where the pointer is, the same way
+ * BlockDragger.scrolledBy does for a stack -- so the drop, the icons and the
+ * undo step all agree on where the frame now is.
+ * @param {number} dx How far the workspace scrolled horizontally, in pixels.
+ * @param {number} dy How far the workspace scrolled vertically, in pixels.
+ * @param {!Event} e The most recent pointer event of the drag.
+ * @param {!goog.math.Coordinate} currentDragDeltaXY The gesture's own figure.
+ * @package
+ */
+Blockly.FrameDragger.prototype.scrolledBy = function(dx, dy, e,
+    currentDragDeltaXY) {
+  if ((!dx && !dy) || !this.started_ || !this.draggingFrame_ ||
+      !this.draggingFrame_.workspace) {
+    return;
+  }
+  var offset = this.dragDeltaOffset_ || new goog.math.Coordinate(0, 0);
+  this.dragDeltaOffset_ = new goog.math.Coordinate(offset.x + dx, offset.y + dy);
+  this.dragFrame(e, currentDragDeltaXY);
 };
 
 /**

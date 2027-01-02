@@ -1870,10 +1870,10 @@ Blockly.WorkspaceSvg.prototype.isDraggable = function() {
  * @private
  */
 Blockly.WorkspaceSvg.prototype.onMouseWheel_ = function(e) {
-  // A stack being carried rides along with a plain scroll (see
-  // carriedBlockGesture_); anything else in flight, and any zoom, still ends.
+  // A stack or a code frame being carried rides along with a plain scroll (see
+  // carriedDragGesture_); anything else in flight, and any zoom, still ends.
   // TODO: compensate for coordinate skew during zoom too.
-  var carrying = e.ctrlKey ? null : this.carriedBlockGesture_();
+  var carrying = e.ctrlKey ? null : this.carriedDragGesture_();
   if (this.currentGesture_ && this.currentGesture_ !== carrying) {
     this.currentGesture_.cancel();
   }
@@ -1932,7 +1932,9 @@ Blockly.WorkspaceSvg.prototype.onMouseWheel_ = function(e) {
     var beforeY = this.scrollY;
     this.scroll(x, y);
     if (carrying) {
-      carrying.blockDragger_.scrolledBy(this.scrollX - beforeX,
+      var dragger = carrying.isDraggingFrame_ ? carrying.frameDragger_ :
+          carrying.blockDragger_;
+      dragger.scrolledBy(this.scrollX - beforeX,
           this.scrollY - beforeY, carrying.mostRecentEvent_,
           carrying.currentDragDeltaXY_);
     }
@@ -1941,23 +1943,32 @@ Blockly.WorkspaceSvg.prototype.onMouseWheel_ = function(e) {
 };
 
 /**
- * The gesture carrying a stack across this workspace, if there is one.
+ * The gesture carrying a stack or a code frame across this workspace, if there
+ * is one.
  *
  * Scrolling with the wheel while holding a stack is how a stack gets carried
  * further than the screen is wide -- the stack stays under the pointer and the
- * workspace moves beneath it.  Cancelling the gesture instead dropped the stack
+ * workspace moves beneath it.  A code frame is carried the same way, with the
+ * stacks it owns.  Cancelling the gesture instead dropped what was held
  * wherever it happened to be.  The gesture is not always this workspace's own:
  * one that began in a palette is held by the palette's workspace while its
  * stack is dragged here, so every workspace is asked.
  * @return {Blockly.Gesture} The gesture, or null.
  * @private
  */
-Blockly.WorkspaceSvg.prototype.carriedBlockGesture_ = function() {
+Blockly.WorkspaceSvg.prototype.carriedDragGesture_ = function() {
   var mine = this.currentGesture_;
   var carries = function(gesture) {
-    return !!(gesture && gesture.isDraggingBlock_ && gesture.blockDragger_ &&
-        gesture.blockDragger_.workspace_ === this && gesture.mostRecentEvent_ &&
-        gesture.currentDragDeltaXY_);
+    if (!gesture || !gesture.mostRecentEvent_ || !gesture.currentDragDeltaXY_) {
+      return false;
+    }
+    if (gesture.isDraggingBlock_ && gesture.blockDragger_) {
+      return gesture.blockDragger_.workspace_ === this;
+    }
+    if (gesture.isDraggingFrame_ && gesture.frameDragger_) {
+      return gesture.frameDragger_.workspace_ === this;
+    }
+    return false;
   }.bind(this);
   if (carries(mine)) {
     return mine;
