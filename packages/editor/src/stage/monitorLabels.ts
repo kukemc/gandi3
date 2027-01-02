@@ -98,6 +98,9 @@ const LABELS: Record<string, Entry> = {
 
     sensing_answer: {label: tm('回答'), category: 'sensing'},
     sensing_mousedown: {label: tm('按下鼠标?'), category: 'sensing'},
+    sensing_istopmost: {label: tm('我在最上层？'), category: 'sensing'},
+    sensing_onstage: {label: tm('我在舞台里？'), category: 'sensing'},
+    sensing_mouseclickedme: {label: tm('鼠标点击我？'), category: 'sensing'},
     sensing_mousebutton: {
         category: 'sensing',
         labelFn: p => ({

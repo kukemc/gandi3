@@ -1162,6 +1162,12 @@ class JSGenerator {
             return new TypedInput('(runtime.frameLoop.framerate > 0 ? runtime.frameLoop.framerate : 60)', TYPE_NUMBER);
         case 'mouse.down':
             return new TypedInput('runtime.ioDevices.mouse.getIsDown()', TYPE_BOOLEAN);
+        case 'sensing.isTopmost':
+            return new TypedInput('runtime.ext_scratch3_sensing.isTopmost(null, {target})', TYPE_BOOLEAN);
+        case 'sensing.onStage':
+            return new TypedInput('runtime.ext_scratch3_sensing.isOnStage(null, {target})', TYPE_BOOLEAN);
+        case 'sensing.mouseClickedMe':
+            return new TypedInput('runtime.ext_scratch3_sensing.mouseClickedMe(null, {target})', TYPE_BOOLEAN);
         case 'mouse.button': {
             const button = {left: 0, middle: 1, right: 2}[node.button];
             if (typeof button === 'number') {
@@ -1841,6 +1847,20 @@ class JSGenerator {
         case 'control.stopScript':
             this.stopScript();
             break;
+        case 'control.waitFrames': {
+            const frames = this.localVariables.next();
+            this.source += `var ${frames} = Math.round(${this.descendInput(node.frames).asNumber()});\n`;
+            this.source += `for (; ${frames} > 0; ${frames}--) {\n`;
+            // 等到下一帧：STATUS_YIELD_TICK 在 warp 模式里也不会被立刻接着跑
+            this.source += 'thread.status = 3;\n';
+            this.source += 'yield;\n';
+            this.source += '}\n';
+            this.yielded();
+            break;
+        }
+        case 'control.setCloneLayer':
+            this.source += `target.cloneLayerSide = '${node.side === 'front' ? 'front' : 'behind'}';\n`;
+            break;
         case 'control.wait': {
             const duration = this.localVariables.next();
             this.source += `thread.timer = timer();\n`;
@@ -2100,6 +2120,12 @@ class JSGenerator {
         case 'looks.nextCostume':
             this.source += 'target.setCostume(target.currentCostume + 1);\n';
             break;
+        case 'looks.previousCostume':
+            this.source += 'target.setCostume(target.currentCostume - 1);\n';
+            break;
+        case 'looks.previousBackdrop':
+            this.source += 'runtime.ext_scratch3_looks._setBackdrop(stage, stage.currentCostume - 1, true);\n';
+            break;
         case 'looks.setEffect':
             if (Object.prototype.hasOwnProperty.call(this.target.effects, node.effect)) {
                 this.source += `target.setEffect("${sanitize(node.effect)}", runtime.ext_scratch3_looks.clampEffect("${sanitize(node.effect)}", ${this.descendInput(node.value).asNumber()}));\n`;
@@ -2124,6 +2150,14 @@ class JSGenerator {
             break;
         case 'motion.changeY':
             this.source += `target.setXY(target.x, target.y + ${this.descendInput(node.dy).asNumber()});\n`;
+            break;
+        case 'motion.moveInDirection':
+            this.source += `runtime.ext_scratch3_motion._moveInDirection(${this.descendInput(node.direction).asNumber()}, ` +
+                `${this.descendInput(node.steps).asNumber()}, target);\n`;
+            break;
+        case 'motion.changeXY':
+            this.source += `target.setXY(target.x + ${this.descendInput(node.dx).asNumber()}, ` +
+                `target.y + ${this.descendInput(node.dy).asNumber()});\n`;
             break;
         case 'motion.ifOnEdgeBounce':
             this.source += `runtime.ext_scratch3_motion._ifOnEdgeBounce(target);\n`;

@@ -39,6 +39,8 @@ class Scratch3ControlBlocks {
             control_for_each: this.forEach,
             control_forever: this.forever,
             control_wait: this.wait,
+            control_waitframes: this.waitFrames,
+            control_setclonelayer: this.setCloneLayer,
             control_wait_until: this.waitUntil,
             control_if: this.if,
             control_if_else: this.ifElse,
@@ -267,6 +269,34 @@ class Scratch3ControlBlocks {
         }
     }
 
+    /**
+     * 等待若干帧（原版增强，反馈 GANDI-936）。0 或负数帧不等，当帧接着往下走；小数四舍五入。
+     * @param {object} args 积木的输入。
+     * @param {object} util 积木工具。
+     */
+    waitFrames (args, util) {
+        const frame = util.stackFrame;
+        if (typeof frame.gandiFramesLeft === 'undefined') {
+            const frames = Math.round(Cast.toNumber(args.FRAMES));
+            if (!(frames > 0)) return;
+            frame.gandiFramesLeft = frames;
+        } else {
+            frame.gandiFramesLeft--;
+        }
+        if (frame.gandiFramesLeft > 0) {
+            util.yieldTick();
+        }
+    }
+
+    /**
+     * 设置接下来克隆出来的克隆体放在执行这块积木的角色前面还是后面（原版增强，反馈 GANDI-936）。
+     * @param {object} args 积木的输入。
+     * @param {object} util 积木工具。
+     */
+    setCloneLayer (args, util) {
+        util.target.cloneLayerSide = args.FRONT_BACK === 'front' ? 'front' : 'behind';
+    }
+
     createClone (args, util) {
         this._createClone(Cast.toString(args.CLONE_OPTION), util.target);
     }
@@ -287,8 +317,14 @@ class Scratch3ControlBlocks {
         if (newClone) {
             this.runtime.addTarget(newClone);
 
-            // Place behind the original target.
-            newClone.goBehindOther(cloneTarget);
+            if (target.cloneLayerSide === 'front' && !target.isStage && !cloneTarget.isStage) {
+                // 放在执行这块积木的角色前面：先挪到它后面，再前移一层
+                newClone.goBehindOther(target);
+                newClone.goForwardLayers(1);
+            } else {
+                // Place behind the original target.
+                newClone.goBehindOther(cloneTarget);
+            }
         }
     }
 
