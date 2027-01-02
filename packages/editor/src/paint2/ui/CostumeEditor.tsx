@@ -1922,7 +1922,16 @@ const CostumeEditor: React.FC<{
             if (op !== 'update' || !data || data.origin === 'editor' || writing.current) {
                 return;
             }
-            if (typeof data.assetId !== 'string' || data.assetId === lastWritten.current) {
+            if (typeof data.assetId !== 'string' || (data.assetId === lastWritten.current && !data.rotationCenterOnly)) {
+                return;
+            }
+            if (collabRef.current && data.rotationCenterOnly && !dirty.current) {
+                const current = costumeById(where);
+                if (current) {
+                    const now = editorNow.current;
+                    const next = {...now.doc, rotationCentre: vec(current.rotationCenterX ?? now.doc.rotationCentre.x, current.rotationCenterY ?? now.doc.rotationCentre.y)};
+                    now.replaceDoc(next);
+                }
                 return;
             }
             if (collabRef.current) {

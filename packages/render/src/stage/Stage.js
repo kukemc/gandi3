@@ -311,6 +311,17 @@ export class Stage extends EventEmitter {
         this.dirty = true;
     }
 
+    /** 只改旋转中心；坐标是皮肤自己的坐标（从画面左上角量起的舞台单位）。动画不重新加载。 */
+    updateSkinRotationCenter (id, x, y) {
+        const skin = this.skins[id];
+        if (!skin) return false;
+        if (skin instanceof MediaSkin) skin.center = [x, y];
+        skin.recenter(x, y);
+        skin.changed();
+        this.dirty = true;
+        return true;
+    }
+
     getSkinSize (id) {
         return this.skins[id] ? this.skins[id].size : [0, 0];
     }

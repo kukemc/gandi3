@@ -326,6 +326,31 @@ export interface Source {
     flat: Point | null;
 }
 
+/** PNG 图像本身的像素尺寸，不解压图像。 */
+export const pngSize = (png: Uint8Array): [number, number] | null => {
+    if (png.length < 24 || SIGNATURE.some((byte, i) => png[i] !== byte)) return null;
+    if (String.fromCharCode(...png.subarray(12, 16)) !== 'IHDR') return null;
+    const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+    return [view.getUint32(16), view.getUint32(20)];
+};
+
+/**
+ * 只改 PNG 里图层源记着的旋转中心；图像像素、图层和裁剪范围都保持原样。
+ * 没有图层源时返回 null。坐标是这张 PNG 自身的像素。
+ */
+export const pngWithCentre = async (png: Uint8Array, x: number, y: number): Promise<Uint8Array | null> => {
+    const source = await readSource(png);
+    if (!source) return null;
+    const size = pngSize(png);
+    if (!size) throw new Error('bad PNG');
+    const [width, height] = size;
+    const {doc, flat} = source;
+    const at = flat ?? (width === doc.width * doc.cell && height === doc.height * doc.cell ? {x: 0, y: 0} :
+        Surface.from(flattenDoc(doc), doc.width, doc.height).bounds() ?? {x: 0, y: 0});
+    const next = {...doc, centre: {x: at.x + (x / doc.cell), y: at.y + (y / doc.cell)}};
+    return embedSource(png, await packSource(next, flat));
+};
+
 /** 有没有图层源；只看有没有，不解开。 */
 export const hasSource = (png: Uint8Array): boolean => Boolean(chunksOf(png)?.some(c => c.type === CHUNK));
 

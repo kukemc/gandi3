@@ -1,0 +1,159 @@
+.rotation-center-dialog {
+    width: min(440px, calc(100vw - 24px));
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+    box-sizing: border-box;
+    color: var(--g-text);
+    outline: none;
+}
+.rotation-center-dialog .rc-form,
+.rotation-center-dialog fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.rotation-center-dialog fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.rotation-center-dialog .rc-coordinates {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+.rotation-center-dialog .rc-coordinates label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--g-text-dim);
+}
+.rotation-center-dialog .rc-coordinates input {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    font-variant-numeric: tabular-nums;
+}
+.rotation-center-dialog .rc-note { font-size: 12px; line-height: 1.5; color: var(--g-text-dim); }
+.rotation-center-dialog .rc-presets { display: flex; align-items: center; gap: 14px; }
+.rotation-center-dialog .rc-anchors {
+    display: grid;
+    grid-template-columns: repeat(3, 30px);
+    gap: 4px;
+    flex: none;
+}
+.rotation-center-dialog .rc-anchors button {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    background: var(--g-page);
+    border: 1px solid var(--g-line-strong);
+    border-radius: calc(6px * var(--g-radius));
+    cursor: pointer;
+}
+.rotation-center-dialog .rc-anchors button span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--g-text-dim);
+}
+.rotation-center-dialog .rc-anchors button:hover { background: var(--g-hover); }
+.rotation-center-dialog .rc-anchors button[aria-pressed="true"] {
+    border-color: var(--g-accent);
+    background: var(--g-accent);
+}
+.rotation-center-dialog .rc-anchors button[aria-pressed="true"] span { background: var(--g-on-accent); }
+.rotation-center-dialog .rc-anchors button:focus-visible {
+    outline: 2px solid var(--g-accent);
+    outline-offset: 1px;
+}
+.rotation-center-dialog .rc-scope {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 4px;
+    padding-top: 12px;
+    border-top: 1px solid var(--g-line-strong);
+    font-size: 13px;
+}
+.rotation-center-dialog .rc-scope select {
+    flex: 1;
+    min-width: 0;
+    padding: 7px 9px;
+    font: inherit;
+    color: var(--g-text);
+    background: var(--g-page);
+    border: 1px solid var(--g-line-strong);
+    border-radius: calc(8px * var(--g-radius));
+}
+.rotation-center-dialog .rc-list {
+    max-height: 160px;
+    overflow: auto;
+    padding: 4px;
+    border: 1px solid var(--g-line-strong);
+    border-radius: calc(8px * var(--g-radius));
+}
+.rotation-center-dialog .rc-list label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 6px;
+    font-size: 12px;
+    cursor: pointer;
+}
+.rotation-center-dialog .rc-list label:hover { background: var(--g-hover); }
+.rotation-center-dialog .rc-list label.is-disabled { opacity: .45; cursor: default; }
+.rotation-center-dialog .rc-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rotation-center-dialog .rc-list input { padding: 0; accent-color: var(--g-accent); }
+.rotation-center-dialog .rc-selection-tools { display: flex; gap: 10px; margin-bottom: 6px; }
+.rotation-center-dialog .rc-selection-tools button {
+    padding: 2px 0;
+    font: inherit;
+    font-size: 12px;
+    color: var(--g-accent);
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+.rotation-center-dialog .rc-error,
+.rc-inline-error { color: var(--g-danger, #fa594c); font-size: 12px; }
+.rc-inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+}
+.rc-inline label {
+    display: flex;
+    align-items: center;
+    flex: 1 1 72px;
+    gap: 6px;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--g-text-dim);
+}
+.rc-inline input {
+    width: 64px;
+    min-width: 0;
+    flex: 1;
+    box-sizing: border-box;
+    padding: 5px 7px;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    color: var(--g-text);
+    background: var(--g-page);
+    border: 1px solid var(--g-line-strong);
+    border-radius: calc(6px * var(--g-radius));
+}
+.rc-inline input:focus { outline: none; border-color: var(--g-accent); }
+.rotation-center-dialog input[aria-invalid="true"],
+.rc-inline input[aria-invalid="true"] { border-color: var(--g-danger, #fa594c); }
+.rc-inline-note { flex-basis: 100%; font-size: 11px; line-height: 1.5; color: var(--g-text-dim); }
+.p2-tl-nav-btn:disabled { opacity: .45; cursor: default; }

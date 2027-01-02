@@ -3284,6 +3284,71 @@ class VirtualMachine extends EventEmitter {
     }
 
     /**
+     * 只改造型的旋转中心，保留原来的图像、格式和位图分辨率。
+     * 位图带图层时，编辑器可以传入只改了内嵌中心的新资源。
+     */
+    updateCostumeRotationCenterById (targetId, costumeId, rotationCenterX, rotationCenterY, options = {}) {
+        const target = this._targetForAssetEdit(targetId);
+        if (!target) throw new Error('角色不存在');
+        const costume = target.getCostumes().find(c => String(c.id) === String(costumeId));
+        if (!costume) throw new Error('造型已被删除');
+        const restoring = Boolean(options.restore);
+        const valid = value => typeof value === 'number' && isFinite(value);
+        if (!restoring && (!valid(rotationCenterX) || !valid(rotationCenterY))) {
+            throw new Error('旋转中心必须是有效的数值');
+        }
+        const runtime = this.runtime;
+        const origin = options.origin || 'batch';
+        costume.editSeq = (costume.editSeq || 0) + 1;
+        if (valid(rotationCenterX)) costume.rotationCenterX = rotationCenterX;
+        else delete costume.rotationCenterX;
+        if (valid(rotationCenterY)) costume.rotationCenterY = rotationCenterY;
+        else delete costume.rotationCenterY;
+
+        if (options.bytes) {
+            const storage = runtime.storage;
+            const asset = storage.createAsset(storage.AssetType.ImageBitmap, costume.dataFormat, options.bytes, null, true);
+            costume.asset = asset;
+        } else if (options.asset) {
+            costume.asset = options.asset;
+        }
+        if (options.bytes || options.asset) {
+            costume.assetId = costume.asset.assetId;
+            costume.md5 = `${costume.assetId}.${costume.dataFormat}`;
+        }
+
+        const {renderer, library} = runtime;
+        if (renderer && typeof costume.skinId === 'number') {
+            const center = options.rendererCenter;
+            if (Array.isArray(center) && typeof renderer.updateSkinRotationCenter === 'function') {
+                renderer.updateSkinRotationCenter(costume.skinId, center[0], center[1]);
+            } else {
+                Promise.resolve(reloadCostumeSkin(costume, target.sprite, runtime)).catch(() => {});
+            }
+        }
+        library.onContentChanged(target, costume, 'costume', {
+            propagate: false,
+            origin,
+            content: null
+        });
+        runtime.emitTargetCostumeChanged(target.originalTargetId, ['update', costume.id, {
+            assetId: costume.assetId,
+            bitmapResolution: costume.bitmapResolution,
+            dataFormat: costume.dataFormat,
+            md5ext: costume.md5,
+            name: costume.name,
+            rotationCenterX: costume.rotationCenterX,
+            rotationCenterY: costume.rotationCenterY,
+            libraryId: costume.libraryId,
+            origin,
+            rotationCenterOnly: true
+        }]);
+        runtime.requestRedraw?.();
+        runtime.emitProjectChanged?.();
+        this.emitTargetsUpdate();
+    }
+
+    /**
      * 把一张造型的内容换成媒体文件：会动的 GIF 或一段视频（mp4 / webm）。字节原样存下，不取帧、不重编码；
      * 造型原来是位图、矢量还是媒体都行，皮肤 id 不变。
      *

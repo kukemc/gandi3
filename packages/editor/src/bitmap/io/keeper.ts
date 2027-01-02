@@ -338,7 +338,8 @@ export class Keeper {
             return;
         }
         const assetId = data?.assetId;
-        if (op !== 'update' || typeof assetId !== 'string' || assetId === this.assetId) {
+        if (op !== 'update' || typeof assetId !== 'string' ||
+            (assetId === this.assetId && !data?.rotationCenterOnly)) {
             return;
         }
         if (inCollab()) {

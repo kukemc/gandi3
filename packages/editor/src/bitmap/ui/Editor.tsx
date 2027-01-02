@@ -16,6 +16,7 @@ import FilterPanel, {CurveBox} from './FilterPanel';
 import {Pair} from './ColourPanel';
 import {Column, DeskFloats, useClosePopup, useDesk, useRoom} from './Desk';
 import TopBar, {ToolPane} from './TopBar';
+import {BitmapCenterContext} from './CentreOptions';
 import {canPaste, copyFrom, pasteInto} from './clipboard';
 import View, {stepZoom} from './View';
 import {Btn, imagePiece, pickFile, usePrefs, useSession} from './use';
@@ -34,7 +35,7 @@ import '@/paint2/ui/paint2.css';
 import '@/paint2/ui/kit.css';
 import {comboFor, comboOf, readable} from '@/ui/keymap';
 import {toast} from '@/ui/toast';
-import {useStageSize} from '@/vm/engine';
+import {targetById, useStageSize} from '@/vm/engine';
 
 /** 位图造型的编辑器。打开、存盘在 io/，工具手势在 gestures.ts，这里只管摆界面和分键盘。 */
 
@@ -420,6 +421,7 @@ export const Workspace: React.FC<{
     const text = modal instanceof TextModal ? modal : null;
     const textAt = text ? viewMatrix(view).transformPoint({x: text.spec.x, y: text.spec.y}) : null;
     return (
+        <BitmapCenterContext.Provider value={keeper}>
         <div ref={root} className="p2 be" data-instant-tips="" data-pixel={doc.pixel || undefined} data-backdrop={backdrop} tabIndex={-1}
             onPointerDownCapture={e => focusPaintSurface(e.currentTarget, e.target)}
             onContextMenu={e => !isPaintTextInput(e.target) && e.preventDefault()}
@@ -498,11 +500,14 @@ export const Workspace: React.FC<{
             </div>
             </> : null}
         </div>
+        </BitmapCenterContext.Provider>
     );
 };
 
 /** 最近开过的几张留着会话：切走再切回来，撤销记录还在。 */
-const kept = new Map<string, {session: BitmapSession; assetId: string | null}>();
+const kept = new Map<string, {session: BitmapSession; assetId: string | null; centre: string}>();
+const centreKey = (costume: Costume | null | undefined): string =>
+    costume ? [costume.rotationCenterX, costume.rotationCenterY, costume.bitmapResolution].join('|') : '';
 const KEEP = 4;
 
 const BitmapEditor: React.FC<{
@@ -526,7 +531,7 @@ const BitmapEditor: React.FC<{
             setLive({session, keeper});
         };
         const had = kept.get(key);
-        if (had && had.assetId === latest.current.assetId) {
+        if (had && had.assetId === latest.current.assetId && had.centre === centreKey(latest.current)) {
             open(had.session);
         } else {
             openCostume(latest.current).then(doc => {
@@ -540,7 +545,8 @@ const BitmapEditor: React.FC<{
             if (keeper) {
                 keeper.dispose();
                 kept.delete(key);
-                kept.set(key, {session: keeper.session, assetId: keeper.assetId});
+                const record = targetById(targetId)?.getCostumes?.().find((c: Costume) => String(c.id) === costumeId);
+                kept.set(key, {session: keeper.session, assetId: keeper.assetId, centre: centreKey(record)});
                 if (kept.size > KEEP) {
                     kept.delete(kept.keys().next().value as string);
                 }
