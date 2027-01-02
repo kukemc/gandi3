@@ -1,5 +1,5 @@
 import {mediaKindOfCostume} from '@/vm/mediaCostume';
-import {engine} from '@/vm/engine';
+import {engine, targetById} from '@/vm/engine';
 import {readSVG} from '@/paint2/io/svgIn';
 import {writeSVG} from '@/paint2/io/svgOut';
 import {imageDataOf, plainBitmap} from '@/paint2/io/bitmapOut';
@@ -9,7 +9,9 @@ import {freshIds} from '@/paint2/model/commands';
 import {Palette, Swap, docPalette, normalised, pixelPalette, swapCanvas, swapDoc} from '@/paint2/model/replaceColour';
 import {withPixels} from '@/paint2/model/raster';
 import {editBitmapCostume} from '@/bitmap/io/batch';
-import {isBitmapCostume} from '@/bitmap/io/costume';
+import {isBitmapCostume, isSheet} from '@/bitmap/io/costume';
+import {trimVector} from './trimVector';
+import {canEdit} from '@/collab/session';
 import {editorHistoryPositions, flushEditors} from '@/paint2/ui/editorSync';
 import {toast} from '@/ui/toast';
 import {t} from '@/i18n';
@@ -47,6 +49,8 @@ export type BatchEdit =
     | {kind: 'move'; dx: number; dy: number}
     | {kind: 'centre'}
     | {kind: 'recolour'; swap: Swap}
+    /** 裁掉四周透明的地方，保留舞台上的位置。 */
+    | {kind: 'trim'}
     /** 去除背景；只对位图造型有用。 */
     | {kind: 'cutout'}
     | {kind: 'paste'; nodes: SceneNode[]; centre: Vec};
@@ -65,6 +69,8 @@ export const editLabel = (edit: BatchEdit): string => {
         return t('旋转中心居中');
     case 'recolour':
         return t('替换颜色');
+    case 'trim':
+        return t('裁掉空白');
     case 'cutout':
         return t('去除背景');
     case 'paste':
@@ -611,6 +617,10 @@ export const editCostumes = async (
         toast.info(t('上一次批量修改尚未完成'));
         return {changed: 0, skipped: 0};
     }
+    if (edit.kind === 'trim' && !canEdit('edit.costumes')) {
+        toast.error(t('没有编辑造型的权限'));
+        return {changed: 0, skipped: costumeIds.length};
+    }
     busy = true;
     const label = editLabel(edit);
     const batch: Batch = {label, before: [], after: [], positions: editorHistoryPositions()};
@@ -641,6 +651,43 @@ export const editCostumes = async (
                 continue;
             }
             try {
+                if (edit.kind === 'trim') {
+                    // 瓦片集的格子从左上角数；界面造型的尺寸也有意义，自动裁剪都不碰。
+                    const target = targetById(targetId) ?? targetOf(targetId);
+                    if (costume.gandiUI || costume.broken || costume.assetUnInit ||
+                        isSheet(target, costume) || isSheet(targetOf(targetId), costume) ||
+                        (costume.dataFormat !== 'svg' && !isBitmapCostume(costume))) {
+                        skipped++;
+                        continue;
+                    }
+                    if (costume.dataFormat === 'svg') {
+                        const before = snapOf(costume);
+                        const text: string = costume.asset?.decodeText?.() ?? '';
+                        // eslint-disable-next-line no-await-in-loop
+                        const trimmed = await trimVector(text, costume.rotationCenterX, costume.rotationCenterY);
+                        const now = costumeOf(targetId, before.costumeId);
+                        if (trimmed && stillIs(now, before) && canEdit('edit.costumes')) {
+                            engine.vm.updateSvgById(
+                                targetId, before.costumeId, trimmed.svg, trimmed.x, trimmed.y, {origin: 'batch'}
+                            );
+                            const after = costumeOf(targetId, before.costumeId);
+                            if (after) {
+                                batch.before.push(before);
+                                batch.after.push(snapOf(after));
+                                changed++;
+                            } else {
+                                skipped++;
+                            }
+                        } else {
+                            skipped++;
+                        }
+                        // eslint-disable-next-line no-await-in-loop
+                        await breathe(showProgress
+                            ? () => toast.loading(t('{label} {i} / {n}', {label, i: i + 1, n: costumeIds.length}), {id: progress})
+                            : undefined);
+                        continue;
+                    }
+                }
                 if (edit.kind !== 'paste' && isBitmapCostume(costume)) {
                     // 位图造型一层一层地改，图层都留着。
                     const before = snapOf(costume);

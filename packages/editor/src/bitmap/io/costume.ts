@@ -172,7 +172,7 @@ export interface Shot {
 }
 
 /** 这张造型是不是某套瓦片集的图。 */
-const isSheet = (target: Costume, costume: Costume): boolean => Boolean(target?.sprite?.tilemap?.tilesets?.some(
+export const isSheet = (target: Costume, costume: Costume): boolean => Boolean(target?.sprite?.tilemap?.tilesets?.some(
     (set: {costumeId?: string | null; costumeName?: string | null}) => (set.costumeId ? set.costumeId === costume?.id : set.costumeName === costume?.name)));
 
 /**

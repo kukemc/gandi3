@@ -1885,3 +1885,27 @@ html:not([data-hover-expand="off"]):not([data-hover-hold]) .paint-panel.is-narro
 .paint-side-resize:hover::after {
     opacity: 0.6;
 }
+
+.p2-tl-picked-trim {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    font: inherit;
+    font-size: 11px;
+    color: var(--g-accent);
+    white-space: nowrap;
+    background: none;
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.p2-tl-picked-trim:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--g-accent) 16%, transparent);
+}
+
+.p2-tl-picked-trim:disabled {
+    opacity: 0.5;
+    cursor: default;
+}

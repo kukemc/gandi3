@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {
-    LuArrowUp, LuPanelRight,
+    LuArrowUp, LuCrop, LuPanelRight,
     LuAlignCenterHorizontal, LuAlignCenterVertical, LuAlignEndHorizontal, LuAlignEndVertical, LuAlignHorizontalSpaceBetween, LuAlignStartHorizontal,
     LuAlignStartVertical, LuAlignVerticalSpaceBetween, LuBrush, LuChevronDown, LuChevronLeft, LuCircle, LuRuler, LuSquareDashedMousePointer, LuFlipHorizontal2, LuFlipVertical2, LuFrame, LuGrid3X3, LuLasso, LuMinus, LuPentagon,
     LuDiamond, LuRedo2, LuRotateCcw, LuRotateCw, LuSlidersHorizontal, LuSpline, LuSquare, LuSquareDashed, LuUndo2, LuWandSparkles, LuX
@@ -24,6 +24,7 @@ import {PinnedParams} from './BrushPanels';
 import {DeskApi, DeskIcons, DeskLayout} from './Desk';
 import CentreOptions from './CentreOptions';
 import {t} from '@/i18n';
+import {canEdit} from '@/collab/session';
 import {NumberField, Segmented, Select, SliderField} from '@/paint2/ui/bits';
 import {Switch} from '@/paint2/ui/kit';
 import {Scrub} from '@/paint2/ui/Scrub';
@@ -651,6 +652,17 @@ const TopBar: React.FC<{
             <Btn title={`${side ? t('收起所有面板') : t('打开面板')}  Tab`} on={side} onClick={() => setSide(!side)}><LuPanelRight /></Btn>
             <i className="be-sep" />
             <Zoom session={session} />
+            <button type="button" className="be-text be-trim"
+                title={t('裁掉四周透明的空白，造型在舞台上的位置不变')}
+                aria-label={t('裁掉空白')}
+                disabled={!canEdit('edit.costumes')}
+                onClick={() => {
+                    if (!session.trim()) {
+                        toast.info(t('画布没有可裁掉的空白'));
+                    }
+                }}>
+                <LuCrop size={15} /><span>{t('裁掉空白')}</span>
+            </button>
             <Pop title={t('画布大小、图像大小、翻转')} width={300} label={<><LuFrame size={15} />{session.frame.width} × {session.frame.height}{tiled ? ` · ${t('平铺')}` : ''}</>}>
                 {close => <CanvasPop session={session} close={close} onVector={onVector} sharpens={sharpens} room={size} stage={stage} name={name} />}
             </Pop>

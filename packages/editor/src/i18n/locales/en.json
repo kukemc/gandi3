@@ -10599,5 +10599,9 @@
   "无法导入标签「{name}」": "Could not import tag \"{name}\"",
   "标签数量超过上限，无法导入瓦片集": "Could not import tileset: too many tags",
   "从瓦片集文件（JSON）…": "From tileset file (JSON)…",
-  "瓦片集": "Tileset"
+  "瓦片集": "Tileset",
+  "裁掉四周透明的空白，造型在舞台上的位置不变": "Remove transparent borders without moving the costume on the stage",
+  "画布没有可裁掉的空白": "The canvas has no transparent borders to trim",
+  "裁掉所选造型四周透明的空白，造型在舞台上的位置不变": "Remove transparent borders from the selected costumes without moving them on the stage",
+  "裁掉此角色全部造型的空白": "Trim all costumes of this sprite"
 }

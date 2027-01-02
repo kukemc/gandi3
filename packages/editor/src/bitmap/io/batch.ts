@@ -2,11 +2,13 @@ import {replaceColour, toHex} from '../model/colour';
 import {BitmapDoc, Layer, flattenDoc} from '../model/doc';
 import {Surface, SurfaceEdit} from '../model/surface';
 import {BitmapSession} from '../ui/session';
-import {Costume, RESOLUTION, encodeNow, openCostume, sheetArea, shoot} from './costume';
+import {Costume, RESOLUTION, encode, encodeNow, loadImage, openCostume, sheetArea, shoot} from './costume';
 import {CutResult, isPlain} from '../model/cutout';
 import {heavy} from './heavy';
 import {smartState, smartSubject} from './smart';
 import type {BatchEdit} from '@/paint/batchCostumes';
+import {trimDoc} from '../model/extent';
+import {canEdit} from '@/collab/session';
 import {engine, targetById} from '@/vm/engine';
 
 /**
@@ -125,8 +127,63 @@ const withoutGround = async (doc: BitmapDoc): Promise<BitmapDoc | null> => {
     }));
 };
 
+/** 存着的那张位图有多大；不知道就是 null。 */
+const storedSize = async (costume: Costume): Promise<[number, number] | null> => {
+    const data: Uint8Array | undefined = costume.asset?.data;
+    if (data && data.length >= 24 && data[0] === 137 && data[1] === 80 && data[2] === 78 && data[3] === 71) {
+        const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+        return [view.getUint32(16), view.getUint32(20)];
+    }
+    const uri = costume.asset?.encodeDataURI?.();
+    if (!uri) {
+        return null;
+    }
+    const image = await loadImage(uri);
+    return [image.naturalWidth, image.naturalHeight];
+};
+
+/** 裁掉位图造型四周的空白，保留图层；压缩图层源，真正减少存储空间。 */
+const trimBitmapCostume = async (targetId: string, costume: Costume): Promise<boolean> => {
+    const id = String(costume.id);
+    const target = engine.vm.runtime.getTargetById(targetId);
+    const original = target?.getCostumeById?.(id);
+    const assetId = costume.assetId;
+    const x = costume.rotationCenterX;
+    const y = costume.rotationCenterY;
+    const doc = await openCostume(costume);
+    const next = trimDoc(doc);
+    const box = Surface.from(flattenDoc(next), next.width, next.height).bounds();
+    if (!box) {
+        return false;
+    }
+    if (next === doc) {
+        // 编辑用的画布已经贴边，但存着的图可能还带着透明边。
+        const size = await storedSize(costume);
+        if (!size || (size[0] <= box.width * doc.cell && size[1] <= box.height * doc.cell)) {
+            return false;
+        }
+    }
+    const session = new BitmapSession({...next, selection: null});
+    session.settle();
+    const shot = shoot(session.state.doc, session.canvas);
+    const bytes = await encode(session.state.doc, shot);
+    const now = engine.vm.runtime.getTargetById(targetId)?.getCostumeById?.(id);
+    if (!original || !now || now.assetId !== assetId || now.rotationCenterX !== x || now.rotationCenterY !== y ||
+        !canEdit('edit.costumes')) {
+        return false;
+    }
+    engine.vm.updateBitmapBytesById(
+        targetId, id, bytes, shot.canvas, shot.centre.x, shot.centre.y, RESOLUTION,
+        {origin: 'batch'}
+    );
+    return true;
+};
+
 /** 改了返回 true；没东西可改（颜色里没有、已经居中了）就不写回。 */
 export const editBitmapCostume = async (targetId: string, costume: Costume, edit: BatchEdit): Promise<boolean> => {
+    if (edit.kind === 'trim') {
+        return trimBitmapCostume(targetId, costume);
+    }
     const doc = await openCostume(costume);
     const next = edit.kind === 'cutout' ? await withoutGround(doc) : apply(doc, edit);
     if (!next) {

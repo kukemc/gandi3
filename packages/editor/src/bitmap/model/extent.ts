@@ -1,4 +1,4 @@
-import {BitmapDoc, Layer} from './doc';
+import {BitmapDoc, Layer, flattenDoc} from './doc';
 import {Selection, selectionOf} from './select';
 import {Box, Surface, SurfaceEdit, TILE, Tile, unionBox} from './surface';
 import {mapQuad} from './transform';
@@ -69,6 +69,15 @@ export const reframe = (doc: BitmapDoc, dx: number, dy: number, width: number, h
         ...(planes ? {planes: planes.map(quad => mapQuad(quad, p => ({x: p.x + dx, y: p.y + dy})))} : {}),
         ...(selection ? {selection: shiftSelection(selection, doc.width, dx, dy, width, height)} : {})
     };
+};
+
+/** 裁掉四周透明的地方；全透明或已经贴边时返回原来的文档。 */
+export const trimDoc = (doc: BitmapDoc): BitmapDoc => {
+    const box = Surface.from(flattenDoc(doc), doc.width, doc.height).bounds();
+    if (!box || (box.width >= doc.width && box.height >= doc.height)) {
+        return doc;
+    }
+    return {...reframe(doc, -box.x, -box.y, box.width, box.height), selection: null};
 };
 
 /** 图层连同蒙版、文字的位置一起挪。 */
