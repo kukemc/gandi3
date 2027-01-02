@@ -145,5 +145,45 @@ for (const [label, library] of [['source', sourceLibrary], ['compiled', compiled
         assert.equal(ended, 1, context);
     }
 }
+// GANDI-959:从积木栏拖出来的积木是这次拖动才新建的,注释收下后要删掉,不能停在
+// 积木栏边上;从工作区拖来的积木照旧弹回原处。源码和编译产物各验一遍。
+for (const [label, library] of [['source', sourceLibrary], ['compiled', compiled]]) {
+    library.BlockDragger.dropOrphanCreate_ = (workspace, blockId) => {
+        workspace.droppedOrphans = [...(workspace.droppedOrphans || []), blockId];
+    };
+    for (const fromFlyout of [true, false]) {
+        const workspace = {setDraggingBlock() {}, setResizesEnabled() {}, getToolbox() {return null;},
+            undoStack_: []};
+        let disposed = 0;
+        let recordedDuringDispose = null;
+        const block = {id: 'g959', type: 'motion_movesteps', position: null,
+            moveOffDragSurface_(xy) {this.position = xy;},
+            setMouseThroughStyle() {}, setDeleteStyle() {}, setDragging() {},
+            dispose(healStack) {
+                disposed++;
+                recordedDuringDispose = library.Events.recordUndo;
+                assert.equal(healStack, false);
+            }};
+        library.CommentContent = {hover() {}, acceptBlock() {return true;}};
+        const dragger = {draggingBlock_: block, workspace_: workspace, startXY_: {x: 10, y: 20},
+            dragIconData_: [], cameFromFlyout_: fromFlyout, cancelExternal_() {}, dragIcons_() {},
+            fireEndDragEvent_() {},
+            dragBlock() {throw new Error('comment drop must not continue as a normal drop');}};
+        library.Events.recordUndo = true;
+        library.BlockDragger.prototype.endBlockDrag.call(dragger, {type: 'mouseup', clientX: 100, clientY: 100},
+            {x: 90, y: 80});
+        const context = `${label}: fromFlyout=${fromFlyout}`;
+        if (fromFlyout) {
+            assert.equal(disposed, 1, `${context}: the flyout copy must be removed`);
+            assert.equal(recordedDuringDispose, false, `${context}: removing it must not record undo`);
+            assert.deepEqual(workspace.droppedOrphans, ['g959'], `${context}: its create event must leave the undo stack`);
+        } else {
+            assert.equal(disposed, 0, `${context}: a workspace block must stay`);
+            assert.equal(workspace.droppedOrphans, undefined, context);
+        }
+        assert.equal(library.Events.recordUndo, true, `${context}: undo recording must be restored`);
+        assert.deepEqual(block.position, {x: 10, y: 20}, context);
+    }
+}
 browser.window.close();
 console.log('Broadcast comment previews and drag cleanup regressions passed');

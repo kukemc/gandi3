@@ -1117,6 +1117,25 @@ Blockly.BlockDragger.prototype.endBlockDrag = function(e, currentDragDeltaXY, ch
       }
       this.fireEndDragEvent_(false);
       commentWorkspace.setResizesEnabled(true);
+      /*
+       * 从积木栏拖出来的这一块,是这次拖动才在工作区里新建的,它没有「原处」。
+       *
+       * 注释收下的是一份拷贝,工作区那块照「弹回原处」处理的话,就会停在积木栏边上
+       * 当初生成的位置 —— 注释里一份,工作区又多一份(GANDI-959)。和外部落点收下
+       * 积木栏拷贝时一样:拖动状态收拾完之后,不记撤销地删掉它,再把那条创建事件
+       * 从撤销栈上拿掉,免得撤销/重做又把它变出来。从工作区拖来的积木照旧弹回原处。
+       */
+      if (this.cameFromFlyout_) {
+        commentBlock.temporaryBatchElements = null;
+        var commentRecordUndo = Blockly.Events.recordUndo;
+        Blockly.Events.recordUndo = false;
+        try {
+          commentBlock.dispose(false);
+        } finally {
+          Blockly.Events.recordUndo = commentRecordUndo;
+        }
+        Blockly.BlockDragger.dropOrphanCreate_(commentWorkspace, commentBlock.id);
+      }
       Blockly.Events.setGroup(false);
       return;
     }
