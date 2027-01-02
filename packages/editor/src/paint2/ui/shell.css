@@ -327,6 +327,10 @@
 .ve-num { position: relative; min-width: 0; }
 .ve-num.is-mixed::after { position: absolute; top: 0; left: 29px; line-height: var(--ve-h); color: var(--ve-dim); content: attr(data-mixed); pointer-events: none; }
 .ve-num.is-mixed:focus-within::after { content: none; }
+.ve-text-content-field { display: flex; flex-direction: column; gap: 4px; margin-right: 8px; font-size: 11px; line-height: 16px; color: var(--ve-dim); }
+.ve.p2 .ve-text-content { box-sizing: border-box; display: block; width: 100%; min-height: 60px; max-height: 240px; resize: vertical; padding: 6px 8px; font-family: inherit; font-size: 12px; line-height: 18px; color: var(--g-text); background: var(--ve-well); border: 1px solid transparent; border-radius: var(--ve-r); }
+.ve.p2 .ve-text-content:focus { background: none; border-color: var(--g-accent); outline: none; }
+.ve.p2 .ve-text-content:disabled { opacity: 0.5; cursor: default; }
 .ve-font { padding-right: 8px; }
 .ve.p2 .ve-wide { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; white-space: nowrap; }
 .ve.p2 .ve-wide > svg { width: 14px; height: 14px; }
