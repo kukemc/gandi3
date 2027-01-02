@@ -8,7 +8,7 @@ import {useSyncExternalStore} from 'react';
  * 页签再切回来要还在，所以也不放在组件的 state 里。按角色各存一份。
  */
 
-export type Tool = 'select' | 'brush' | 'eraser' | 'line' | 'rect' | 'bucket' | 'picker' | 'terrain' | 'object' | 'tint' | 'pixel';
+export type Tool = 'select' | 'brush' | 'eraser' | 'line' | 'rect' | 'bucket' | 'picker' | 'terrain' | 'object' | 'tint' | 'pixel' | 'pan';
 
 /** 手上的印章：几格宽几格高，每格是图块集里的瓦片号（0 是这一格不画）。 */
 export interface Stamp {

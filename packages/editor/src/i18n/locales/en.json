@@ -10586,5 +10586,18 @@
   "将 .js 扩展文件拖到这里": "Drop a .js extension file here",
   "正在读取扩展文件…": "Reading extension file…",
   "粘贴完整的 JavaScript 扩展源码": "Paste the complete JavaScript extension source code",
-  "松开即可读取 .js 扩展文件": "Release to read the .js extension file"
+  "松开即可读取 .js 扩展文件": "Release to read the .js extension file",
+  "抓手：按住左键拖动画布  H": "Hand: drag with the left mouse button to move the canvas  H",
+  "无效的瓦片集文件": "Invalid tileset file",
+  "无法读取瓦片集图片": "Could not read the tileset image",
+  "找不到瓦片集「{name}」的图片": "Could not find the image for tileset \"{name}\"",
+  "无法导出瓦片集": "Could not export tileset",
+  "导出瓦片集图片（PNG）": "Export tileset image (PNG)",
+  "导出瓦片集及设置（JSON）": "Export tileset with settings (JSON)",
+  "导出全部瓦片集（JSON）": "Export all tilesets (JSON)",
+  "导出瓦片集": "Export tileset",
+  "无法导入标签「{name}」": "Could not import tag \"{name}\"",
+  "标签数量超过上限，无法导入瓦片集": "Could not import tileset: too many tags",
+  "从瓦片集文件（JSON）…": "From tileset file (JSON)…",
+  "瓦片集": "Tileset"
 }

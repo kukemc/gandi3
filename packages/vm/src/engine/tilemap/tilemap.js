@@ -1031,6 +1031,15 @@ class TilemapStore {
             renamed.set(tileset.id, id);
             tileset.id = id;
         }
+        // 地形连着的别的瓦片集也换成副本里的；地形自己的 id 不变
+        const tilesetIds = new Map(renamed);
+        for (const tileset of copy.tilesets) {
+            for (const terrain of tileset.terrains) {
+                if (terrain.joinWith && terrain.joinWith.length) {
+                    terrain.joinWith = terrain.joinWith.map(id => tilesetIds.get(id) || id);
+                }
+            }
+        }
         for (const pattern of copy.patterns) {
             pattern.id = uid();
             pattern.tilesetId = pattern.tilesetId ? renamed.get(pattern.tilesetId) || null : null;

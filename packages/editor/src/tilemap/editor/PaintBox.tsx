@@ -26,6 +26,8 @@ import {holding, patternSource, pickPattern, savePattern} from './actions';
 import {setUi, type Content, type Ui} from './state';
 import {PatternThumb, RegionThumb, SpriteThumb, TileThumb, markColour} from './thumbs';
 import {displayName} from '@/vm/displayName';
+import {isSourceReadOnly} from '@/client/sourcePolicy';
+import {TilesetExportButton, tilesetExportItems} from './TilesetIO';
 
 /**
  * 左卡片下半：「拿什么画」。选中的是哪种层，这里就给哪种层能画的东西——
@@ -47,7 +49,8 @@ interface Props {
     readOnly: boolean;
     revision: number;
     /** 加一套瓦片集：从图片（先切）、用这个角色的一张造型、一张空白的。 */
-    onAddTileset: (from: {kind: 'file'; file: File} | {kind: 'costume'; name: string} | {kind: 'blank'}) => void;
+    onAddTileset: (from: {kind: 'file'; file: File} | {kind: 'costume'; name: string} | {kind: 'blank'} |
+        {kind: 'tileset'; file: File}) => void;
     onRemoveTileset: (tileset: Tileset) => void;
 }
 
@@ -130,6 +133,7 @@ const TilesTab: React.FC<Props> = props => {
     const [menu, setMenu] = useState<ContextMenuState | null>(null);
     const addEl = useRef<HTMLButtonElement>(null);
     const fileEl = useRef<HTMLInputElement>(null);
+    const tilesetFileEl = useRef<HTMLInputElement>(null);
     const sheetEl = useRef<HTMLDivElement>(null);
 
     // 手上的印章是这套瓦片集里的一块（一开始、吸管取的、从图案换回来的）：选中框跟过去
@@ -144,6 +148,15 @@ const TilesTab: React.FC<Props> = props => {
             setSel(was => (was && was.c0 === range.c0 && was.r0 === range.r0 && was.c1 === range.c1 && was.r1 === range.r1 ? was : range));
         }
     }, [stamp, tileset]);
+
+    const tilesetInput = (
+        <input ref={tilesetFileEl} type="file" accept=".json,application/json" hidden
+            onChange={e => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) onAddTileset({kind: 'tileset', file});
+            }} />
+    );
 
     if (!tileset) {
         return (
@@ -160,12 +173,17 @@ const TilesTab: React.FC<Props> = props => {
                             onAddTileset({kind: 'file', file});
                         }
                     }} />
+                <button type="button" className="p2-text-button" disabled={readOnly} onClick={() => tilesetFileEl.current?.click()}>
+                    <LuImagePlus size={14} />{t('从瓦片集文件（JSON）…')}
+                </button>
+                {tilesetInput}
             </div>
         );
     }
 
     const tilesetItems = (): ContextMenuState['items'] => [
         {label: t('瓦片集设置'), onClick: () => setUi(spriteId, {setup: true, setupTool: 'look', inspect: null})},
+        ...(isSourceReadOnly() ? [] : [{label: t('导出瓦片集'), children: tilesetExportItems(target, store, tileset)}]),
         {label: t('删除这套瓦片集'), dangerous: true, disabled: readOnly, onClick: () => onRemoveTileset(tileset)}
     ];
     const costumes: Any[] = target.sprite.costumes;
@@ -214,6 +232,7 @@ const TilesTab: React.FC<Props> = props => {
                     onClick={() => setUi(spriteId, {setup: true, setupTool: 'look', inspect: null})}>
                     <LuSlidersHorizontal size={14} />
                 </button>
+                <TilesetExportButton target={target} store={store} tileset={tileset} />
                 <button ref={addEl} type="button" className="p2-icon" title={t('添加瓦片集')} disabled={readOnly}
                     onClick={() => {
                         const box = addEl.current?.getBoundingClientRect();
@@ -317,6 +336,10 @@ const TilesTab: React.FC<Props> = props => {
                         ))}
                         <button type="button" onClick={() => {
                             setAdding(null);
+                            tilesetFileEl.current?.click();
+                        }}><LuImagePlus size={14} />{t('从瓦片集文件（JSON）…')}</button>
+                        <button type="button" onClick={() => {
+                            setAdding(null);
                             onAddTileset({kind: 'blank'});
                         }}><LuSquare size={14} />{t('空白的一套，自己画')}</button>
                     </div>
@@ -330,6 +353,7 @@ const TilesTab: React.FC<Props> = props => {
                         onAddTileset({kind: 'file', file});
                     }
                 }} />
+            {tilesetInput}
             {menu ? <ContextMenu menu={menu} onClose={() => setMenu(null)} /> : null}
         </>
     );
