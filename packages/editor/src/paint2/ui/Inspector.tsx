@@ -29,6 +29,7 @@ import {More, glyph} from './More';
 import {Btn, toolOptions} from './Shell';
 import {ALIGN_ICONS, CAP_ICONS, DASH_ICONS, JOIN_ICONS} from './strokeIcons';
 import {addSwatch, onSwatchesChanged, removeSwatch, swatches} from './swatches';
+import TextContentField from './TextContentField';
 import {SHAPE_TOOLS, TOOLS} from './Tools';
 import type {Editor} from './useEditor';
 
@@ -624,6 +625,7 @@ const Picked: React.FC<PanelProps & {nodes: SceneNode[]}> = ({editor, nodes, onA
             </Part>
 
             {one?.kind === 'text' ? <Part title={t('文字')}>
+                <TextContentField key={one.id} editor={editor} node={one} />
                 <div className="ve-font"><FontPicker value={one.font} onChange={font => props({font} as Partial<SceneNode>)} /></div>
                 <Row labels={[t('字号'), t('行高')]}>
                     <NumberField title={t('字号')} value={one.size} min={1} onChange={size => props({size} as Partial<SceneNode>)} />

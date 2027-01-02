@@ -33,6 +33,8 @@ const TextEditor: React.FC<{editor: Editor}> = ({editor}) => {
     /** 指针此刻按在属性栏上：数字框会 preventDefault，失焦拖到松手才发生，relatedTarget 不一定可靠。 */
     const propertyPress = useRef(false);
     const id = editor.editing;
+    const inPanel = useRef(editor.textEditingInPanel);
+    inPanel.current = editor.textEditingInPanel;
     const endEditing = editor.endEditing;
     const node = id ? findNode(editor.doc, id) : null;
 
@@ -49,6 +51,11 @@ const TextEditor: React.FC<{editor: Editor}> = ({editor}) => {
         const frame = requestAnimationFrame(() => {
             const el = box.current;
             if (el) {
+                const active = el.ownerDocument.activeElement;
+                // 从属性栏开始改字，或用户已经点进属性栏，不抢属性栏的焦点。
+                if (inPanel.current || active?.classList.contains('ve-text-content')) {
+                    return;
+                }
                 el.focus();
                 el.setSelectionRange(el.value.length, el.value.length);
             }

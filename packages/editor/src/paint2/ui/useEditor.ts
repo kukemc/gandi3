@@ -2096,6 +2096,23 @@ export const useEditor = (initial?: Doc) => {
              * 人要」，于是它在能打字之前就被清掉了。
              */
             e.preventDefault();
+            const hit = hitTest(isolatedHitDoc(now, isolationRef.current), at, latest.current.view.matrix.a);
+            const existing = hit ? findNode(now, hit.id) : null;
+            if (hit && existing?.kind === 'text') {
+                if (heldByOthers(now, hit.id)) {
+                    lockedHit.current?.(hit.id);
+                    return;
+                }
+                // 文字工具单击已有文字，直接改它，不再叠一个新的文字块。
+                editBase.current = {doc: now, selection: sel};
+                markEditUndo();
+                setSelection([existing.id]);
+                editingRef.current = existing.id;
+                setEditing(existing.id);
+                lastDown.current = null;
+                setTool('select');
+                return;
+            }
             const node: SceneNode = {
                 kind: 'text',
                 id: newId(),
@@ -3459,6 +3476,103 @@ export const useEditor = (initial?: Doc) => {
 
     const cancelTextToPath = useCallback(() => setAskTextToPath(null), []);
 
+    /** 属性栏改过的那一次改字：只结束这一次，不碰随后在画布上开始的另一次。 */
+    const panelTextBase = useRef<{doc: Doc; selection: NodeId[]} | null>(null);
+    const panelStartedText = useRef<{doc: Doc; selection: NodeId[]} | null>(null);
+    const setPanelText = useCallback((id: NodeId, text: string) => {
+        const {doc: now, selection: sel} = latest.current;
+        const chain = pathTo(now.children, id);
+        const node = chain?.[chain.length - 1];
+        if (!chain || !node || node.kind !== 'text' || chain.some(n => n.locked || n.hidden)) {
+            return;
+        }
+        if (!isInIsolation(now, id, isolationRef.current)) {
+            return;
+        }
+        if (heldByOthers(now, id)) {
+            lockedHit.current?.(id);
+            return;
+        }
+        if ((editingRef.current && editingRef.current !== id) || node.text === text) {
+            return;
+        }
+        if (editingRef.current !== id) {
+            editBase.current = {doc: now, selection: sel};
+            markEditUndo();
+            editingRef.current = id;
+            panelStartedText.current = editBase.current;
+            setEditing(id);
+        }
+        panelTextBase.current = editBase.current;
+        setDocState(was => updateNode(was, id, n => (n.kind === 'text' ? {...n, text} : n)));
+    }, []);
+
+    const endEditing = useCallback((final?: {id: NodeId; text: string}) => {
+        const id = editingRef.current;
+        editingRef.current = null;
+        setEditing(null);
+        const base = editBase.current;
+        editBase.current = null;
+        if (!id) {
+            return;
+        }
+        let now = latest.current.doc;
+        if (final && final.id === id) {
+            const current = findNode(now, id);
+            if (current?.kind === 'text' && current.text !== final.text) {
+                const text = final.text;
+                const edit = (n: SceneNode): SceneNode => (n.kind === 'text' ? {...n, text} : n);
+                now = updateNode(now, id, edit);
+                setDocState(was => updateNode(was, id, edit));
+            }
+        }
+        const node = findNode(now, id);
+        const empty = !!node && node.kind === 'text' && node.text.trim() === '';
+        if (!base) {
+            if (empty) {
+                commit(removeNodes(now, [id]), []);
+            }
+            return;
+        }
+        /*
+         * 打字的每一下都直接改文档，这里才记一步：前一步是开始改字之前那份。
+         * 新建的空文字块直接退回起点，不留步；一个字都没改就什么也不记。
+         */
+        const wasNew = findNode(base.doc, id) === null;
+        if (wasNew) {
+            // 新建之后在属性栏改过字体之类：那些步骤的「之前」里还有这个文字块。丢掉空文字块时
+            // 留着的话，撤销一次会把它变回来；留下文字块时，收笔记下的是开始之前那份，撤销一次
+            // 文字块没了，再撤销一次又被这些中间步骤带回来。所以都先退回开始改字时的栈。
+            rewindEditUndo();
+        }
+        if (empty && wasNew) {
+            setDocState(base.doc);
+            setSelection([]);
+            return;
+        }
+        if (!empty && !wasNew && findNode(base.doc, id) === node) {
+            return;
+        }
+        undoStack.current.push({doc: base.doc, selection: base.selection});
+        if (undoStack.current.length > 200) {
+            undoStack.current.shift();
+        }
+        redoStack.current.length = 0;
+        if (empty) {
+            // removeNodes 而不是过滤顶层：导入的 SVG 里的文字常在组里。
+            setDocState(removeNodes(now, [id]));
+            setSelection([]);
+        }
+    }, [commit]);
+
+    const finishPanelText = useCallback((id: NodeId, text?: string) => {
+        if (!panelTextBase.current || panelTextBase.current !== editBase.current || editingRef.current !== id) {
+            return;
+        }
+        panelTextBase.current = null;
+        endEditing(text === undefined ? undefined : {id, text});
+    }, [endEditing]);
+
     return {
         doc,
         setDoc: commit,
@@ -3671,54 +3785,10 @@ export const useEditor = (initial?: Doc) => {
          * 一个字都没打的文字块要清掉 —— 点一下画布就留下一个看不见、选不中、
          * 但确实存在的东西，是个只会碍事的产物。
          */
-        endEditing: useCallback(() => {
-            const id = editingRef.current;
-            editingRef.current = null;
-            setEditing(null);
-            const base = editBase.current;
-            editBase.current = null;
-            if (!id) {
-                return;
-            }
-            const now = latest.current.doc;
-            const node = findNode(now, id);
-            const empty = !!node && node.kind === 'text' && node.text.trim() === '';
-            if (!base) {
-                if (empty) {
-                    commit(removeNodes(now, [id]), []);
-                }
-                return;
-            }
-            /*
-             * 打字的每一下都直接改文档，这里才记一步：前一步是开始改字之前那份。
-             * 新建的空文字块直接退回起点，不留步；一个字都没改就什么也不记。
-             */
-            const wasNew = findNode(base.doc, id) === null;
-            if (wasNew) {
-                // 新建之后在属性栏改过字体之类：那些步骤的「之前」里还有这个文字块。丢掉空文字块时
-                // 留着的话，撤销一次会把它变回来；留下文字块时，收笔记下的是开始之前那份，撤销一次
-                // 文字块没了，再撤销一次又被这些中间步骤带回来。所以都先退回开始改字时的栈。
-                rewindEditUndo();
-            }
-            if (empty && wasNew) {
-                setDocState(base.doc);
-                setSelection([]);
-                return;
-            }
-            if (!empty && !wasNew && findNode(base.doc, id) === node) {
-                return;
-            }
-            undoStack.current.push({doc: base.doc, selection: base.selection});
-            if (undoStack.current.length > 200) {
-                undoStack.current.shift();
-            }
-            redoStack.current.length = 0;
-            if (empty) {
-                // removeNodes 而不是过滤顶层：导入的 SVG 里的文字常在组里。
-                setDocState(removeNodes(now, [id]));
-                setSelection([]);
-            }
-        }, [commit]),
+        setPanelText,
+        finishPanelText,
+        textEditingInPanel: panelStartedText.current !== null && panelStartedText.current === editBase.current,
+        endEditing,
         /**
          * 复制、剪切、粘贴。
          *
